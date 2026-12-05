@@ -270,6 +270,6 @@ cd android; .\gradlew.bat installDebug
 
 ## 6. 未着手・今後の作業
 
-- [ ] Git リポジトリ化（`android/.gitignore` は作成済み。ルートの `.gitignore` で `.venv/` を除外すること）
+- [x] Git リポジトリ化（ブランチ `main`。`.venv/`・ビルド成果物・`local.properties` は除外）
 - [ ] STEP 2: Android → Mosquitto への送信、PC 側 Subscriber（表示・保存）
 - [ ] STEP 3: AWS アカウント・AWS CLI・IoT Core（証明書）の準備 👤、フォアグラウンドサービス化
