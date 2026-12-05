@@ -16,6 +16,13 @@ Android アプリ（Publisher）から送信するメッセージの仕様です
 `<device>` はアプリの LINK タブで設定する端末 ID（既定 `poco-x7pro`）。
 Subscriber は `gnssvio/+/#` を購読します。
 
+| 接続先 | URL | 認証 | クライアント ID |
+|---|---|---|---|
+| STEP 2：LAN の Mosquitto | `tcp://<PC の IP>:1883` | なし | `gnssvio-<device>` |
+| STEP 3：AWS IoT Core | `ssl://<endpoint>:8883`（または 443 + ALPN `x-amzn-mqtt-ca`） | X.509 クライアント証明書 | `gnssvio-poco-x7pro`（IoT ポリシーで固定。端末 ID も `poco-x7pro` 固定） |
+
+AWS IoT Core では、keep-alive は 30 秒以上にし、CONNACK を受け取るまで PUBLISH を送らないこと（送ると切断される）。
+
 ## 共通フィールド
 
 | キー | 型 | 説明 |

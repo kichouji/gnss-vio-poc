@@ -52,7 +52,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import jp.poc.gnssvio.data.Band
 import jp.poc.gnssvio.data.CameraState
 import jp.poc.gnssvio.data.GnssState
+import jp.poc.gnssvio.data.AwsInfo
 import jp.poc.gnssvio.data.LinkConfig
+import jp.poc.gnssvio.data.LinkMode
 import jp.poc.gnssvio.data.LinkState
 import jp.poc.gnssvio.data.LinkStatus
 import jp.poc.gnssvio.data.Telemetry
@@ -72,6 +74,7 @@ fun MainScreen(glView: GLSurfaceView, arError: String?, onResetOrigin: () -> Uni
     val cam by Telemetry.camera.collectAsState()
     val link by Telemetry.link.collectAsState()
     val linkCfg by Telemetry.linkConfig.collectAsState()
+    val awsInfo by Telemetry.aws.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
 
@@ -97,17 +100,17 @@ fun MainScreen(glView: GLSurfaceView, arError: String?, onResetOrigin: () -> Uni
         Reticle(reticleColor, Modifier.align(Alignment.TopCenter).padding(top = 170.dp).size(84.dp))
 
         Column(Modifier.fillMaxSize()) {
-            Header(gnss, vio, cam, link, gnssLive, tracking, camLive)
+            Header(gnss, vio, cam, link, linkCfg, gnssLive, tracking, camLive)
             if (arError != null) ErrorBanner(arError)
             if (!tracking && vio.failureReason != null) HintBanner(trackingHint(vio.failureReason))
             Spacer(Modifier.weight(1f))
-            BottomPanel(gnss, vio, cam, link, linkCfg, now, onResetOrigin, onLinkConfig)
+            BottomPanel(gnss, vio, cam, link, linkCfg, awsInfo, now, onResetOrigin, onLinkConfig)
         }
     }
 }
 
 @Composable
-private fun Header(gnss: GnssState, vio: VioState, cam: CameraState, link: LinkState, gnssLive: Boolean, tracking: Boolean, camLive: Boolean) {
+private fun Header(gnss: GnssState, vio: VioState, cam: CameraState, link: LinkState, linkCfg: LinkConfig, gnssLive: Boolean, tracking: Boolean, camLive: Boolean) {
     Column(Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -118,7 +121,7 @@ private fun Header(gnss: GnssState, vio: VioState, cam: CameraState, link: LinkS
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text("GNSS × VIO", color = Palette.Text, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
-                Text("POCO X7 Pro · STEP 2 · LAN", color = Palette.TextDim, fontSize = 10.sp, letterSpacing = 0.8.sp)
+                Text(if (linkCfg.mode == LinkMode.AWS) "POCO X7 Pro · STEP 3 · AWS IoT" else "POCO X7 Pro · STEP 2 · LAN", color = Palette.TextDim, fontSize = 10.sp, letterSpacing = 0.8.sp)
             }
             StatusPill("MQTT", linkLabel(link.status), linkColor(link.status), link.status == LinkStatus.CONNECTED)
         }
@@ -157,7 +160,7 @@ private val TabColors = listOf(Palette.Mint, Palette.Cyan, Palette.Violet, Palet
 
 @Composable
 private fun BottomPanel(
-    gnss: GnssState, vio: VioState, cam: CameraState, link: LinkState, linkCfg: LinkConfig, now: Long,
+    gnss: GnssState, vio: VioState, cam: CameraState, link: LinkState, linkCfg: LinkConfig, awsInfo: AwsInfo?, now: Long,
     onResetOrigin: () -> Unit, onLinkConfig: (LinkConfig) -> Unit,
 ) {
     val pager = rememberPagerState { Tabs.size }
@@ -198,7 +201,7 @@ private fun BottomPanel(
                     0 -> GnssPage(gnss, now)
                     1 -> VioPage(vio, onResetOrigin)
                     2 -> CameraPage(cam, now)
-                    else -> LinkPage(linkCfg, link, now, onLinkConfig)
+                    else -> LinkPage(linkCfg, link, awsInfo, now, onLinkConfig)
                 }
             }
         }

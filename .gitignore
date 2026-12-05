@@ -11,3 +11,7 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# AWS IoT の証明書・秘密鍵（infra/aws/setup.ps1 が生成）
+/secrets/
+/android/app/src/main/assets/aws/

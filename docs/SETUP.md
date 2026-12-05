@@ -1,7 +1,8 @@
-# 開発環境 構築手順（STEP 2 完了時点）
+# 開発環境 構築手順（STEP 3 完了時点）
 
 GNSS＋VIO データ収集・遠隔通信システム（[要求定義書](../requirements.md)）の開発環境を、ゼロから再現するための手順です。
-STEP 1（Android 端末単体での動作）と STEP 2（自宅 Wi-Fi 経由で PC に送信・表示・保存）を対象とします。
+STEP 1（Android 端末単体での動作）、STEP 2（自宅 Wi-Fi 経由で PC に送信・表示・保存）、
+STEP 3（モバイル回線から AWS IoT Core 経由で PC に送信）を対象とします。
 MQTT のトピックとペイロードの仕様は [MQTT.md](MQTT.md) を参照してください。
 
 - 作成日: 2026-12-05
@@ -309,7 +310,120 @@ adb shell "nc -z -w 3 <PCのIP> 1883 && echo PORT_OPEN || echo PORT_CLOSED"
 
 ---
 
-## 6. トラブルシューティング（今回実際に起きたもの）
+## 6. STEP 3：AWS IoT Core 経由（モバイル回線）
+
+```
+POCO X7 Pro ──(docomo LTE / MQTT over TLS :8883)──▶ AWS IoT Core（東京）◀──(TLS :8883)── 自宅 PC Subscriber
+  Thing: poco-x7pro の証明書                                                         Thing: pc-subscriber の証明書
+```
+
+- KMS・S3・IoT Rules・Lambda は使わない。データの保存は STEP 2 と同じく PC 側で行う
+- Terraform は使わない（証明書を作ると秘密鍵が tfstate に平文で残るため）。AWS CLI のスクリプトで構築する
+- トピックとペイロードは STEP 2 と同じ（[MQTT.md](MQTT.md)）
+
+### 6-1. AWS アカウント側の準備 👤（初回のみ・管理画面で操作）
+
+| 手順 | 内容 |
+|---|---|
+| AWS Organizations | 組織を作成（既存アカウントが「管理アカウント」になる）。メンバーアカウントの追加は不要 |
+| IAM Identity Center の有効化 | リージョンを **東京** にして有効化。インスタンスは **「単一リージョンインスタンス」**、保存時の暗号化は **AWS 所有キー**（既定の「マルチリージョン」はカスタマーマネージド KMS キーを使うので選ばない） |
+| ユーザー | 作業用ユーザーを作成（ルートユーザーとは別）。招待メールからパスワードと MFA を設定 |
+| 許可セット | カスタム許可セット `GnssVioIoT`。AWS 管理ポリシー **`AWSIoTFullAccess`** のみ、セッション 8 時間 |
+| 割り当て | 「AWS アカウント」で管理アカウントに、上のユーザーと `GnssVioIoT` を割り当て |
+| （任意）予算アラート | ルートユーザーで AWS Budgets に月 $5 などを設定 |
+
+### 6-2. AWS CLI と SSO 👤
+
+```powershell
+winget install Amazon.AWSCLI
+```
+
+```powershell
+aws configure sso
+```
+
+| 質問 | 入力 |
+|---|---|
+| SSO session name | `gnssvio` |
+| SSO start URL | Identity Center の「AWS access portal URL」のうち **IPv4 専用**（`https://d-xxxxxxxxxx.awsapps.com/start`） |
+| SSO region / Default client Region | `ap-northeast-1` |
+| Profile name | `gnssvio` |
+
+確認とログインのし直し:
+
+```powershell
+aws sts get-caller-identity --profile gnssvio
+```
+
+```powershell
+aws sso login --profile gnssvio
+```
+
+### 6-3. IoT Core リソースの作成 🤖
+
+```powershell
+pwsh -File infra\aws\setup.ps1
+```
+
+何度実行しても同じ状態になります。作成されるもの:
+
+| 種類 | 名前 | 権限・内容 |
+|---|---|---|
+| Thing + 証明書 | `poco-x7pro` | ポリシー `gnssvio-device-poco-x7pro`：クライアント ID `gnssvio-poco-x7pro` での接続、`gnssvio/poco-x7pro/*` への Publish / RetainPublish のみ |
+| Thing + 証明書 | `pc-subscriber` | ポリシー `gnssvio-pc-subscriber`：クライアント ID `gnssvio-pc-subscriber` での接続、`gnssvio/*` の Subscribe / Receive のみ |
+
+出力ファイル（**Git 管理外**。秘密鍵を含むので共有しない）:
+
+| 場所 | 内容 |
+|---|---|
+| `secrets/aws/endpoint.txt`, `AmazonRootCA1.pem` | エンドポイント、サーバー証明書検証用のルート CA |
+| `secrets/aws/<thing>/cert.pem`, `private.key`, `cert.arn` | 各 Thing の証明書・秘密鍵 |
+| `android/app/src/main/assets/aws/` | アプリ同梱用（秘密鍵は Git 付属の OpenSSL で PKCS#8 DER に変換） |
+
+> 証明書を作り直した場合は、アプリを再ビルドしてインストールし直してください（同梱ファイルが変わるため）。
+
+削除する場合（証明書を無効化してから削除）:
+
+```powershell
+pwsh -File infra\aws\teardown.ps1
+```
+
+### 6-4. PC Subscriber を AWS 接続で起動 🤖
+
+```powershell
+.\.venv\Scripts\python.exe subscriber\server.py --aws
+```
+
+`secrets/aws` の `pc-subscriber` 証明書で `<endpoint>:8883` に接続します。ダッシュボード（http://localhost:8080/）と保存形式は STEP 2 と同じです。
+端末なしで AWS 経路を確認する場合（スマホの証明書を使って疑似データを送信）:
+
+```powershell
+.\.venv\Scripts\python.exe subscriber\tools\fake_publisher.py --aws --seconds 30
+```
+
+### 6-5. スマホ側の設定 👤
+
+1. 6-3 の後にアプリをビルドしてインストール（4-3）。証明書がアプリに同梱される
+2. LINK タブで **「AWS IoT (STEP 3)」** を選び、エンドポイントと Thing 名が表示されることを確認
+3. ポートは **8883**（docomo 回線で通ることを確認済み）。通らない回線では **443 ALPN** を選ぶ
+4. 「送信を開始」（送信中なら「設定を反映」）
+
+### 6-6. 動作確認の結果
+
+| 経路 | 結果 |
+|---|---|
+| 自宅 Wi-Fi → AWS IoT Core → PC | 送信中、約 430 kbps |
+| **docomo LTE（Wi-Fi オフ）→ AWS IoT Core → PC** | 15 秒間で GNSS 14 件・画像 15 枚・VIO 142 件を受信。遅延の中央値 約 0.7 s（端末と PC の時計のずれを含む） |
+
+### 6-7. 費用の目安
+
+IoT Core はメッセージ数（5 KB 単位）で課金され、送信と Subscriber への配信の両方が数えられます。
+今の頻度（VIO 10 Hz・GNSS 1 Hz・画像 1 枚/秒）で 1 時間あたり約 10 万件。正確な単価は AWS の料金ページで確認してください。
+使わないときはアプリの「送信を停止」を押すか、アプリを閉じてください。
+
+---
+
+## 7. トラブルシューティング（今回実際に起きたもの）
 
 | 症状 | 原因 | 対処 |
 |---|---|---|
@@ -318,6 +432,9 @@ adb shell "nc -z -w 3 <PCのIP> 1883 && echo PORT_OPEN || echo PORT_CLOSED"
 | Gradle が `Unable to establish loopback connection` で起動しない | `TEMP` が 8.3 形式の短縮パス（`C:\Users\ABCDEF~1\...`）になっている環境で、JDK の内部通信に失敗する | ビルド前に `TEMP` / `TMP` を短縮名を含まないパスに変える（下記）。Android Studio からのビルドでは通常発生しない |
 | `checkDebugAarMetadata` で「compile against version 37.1 or later」 | Compose BOM 2026.12.00 が Android 37.1 を要求 | `app/build.gradle.kts` に `compileSdkMinor = 1` を指定（設定済み） |
 | スマホから 1883 に接続できない | WSL2 の NAT ／ファイアウォール／Public プロファイル | 2-2 の設定を確認。スマホと PC が同じサブネット（192.168.x.x）にいるか確認 |
+| AWS IoT Core に接続した直後に切断される（`Unspecified error`） | CONNACK を受け取る前に PUBLISH を送ると AWS IoT Core に切断される | 接続完了を待ってから送信する（アプリ・疑似 Publisher とも対応済み） |
+| `setup.ps1` が何も出力せず止まる | 補助関数名 `Aws` が `aws` コマンドと同名で、自分自身を再帰呼び出ししていた | 関数名を `Invoke-Aws` に変更済み |
+| SSO の認証切れ（`Token has expired` など） | SSO のセッションは許可セットのセッション時間（8 時間）で切れる | `aws sso login --profile gnssvio` |
 | LINK タブが「接続失敗」、`ip route get` が `Network is unreachable` | スマホが Wi-Fi に未接続（Wi-Fi はオンだがどのネットワークにもつながっていない） | 設定 → Wi-Fi で自宅のネットワークに接続する。`adb shell "ip -4 addr show wlan0"` で 192.168.x.x が付いていることを確認 |
 | VIO が `PAUSED` で「暗すぎます」等が出る | カメラが塞がれている・暗い・特徴が少ない | 明るく模様のある方向に向け、端末をゆっくり動かす |
 
@@ -332,8 +449,10 @@ cd android; .\gradlew.bat installDebug
 
 ---
 
-## 7. 未着手・今後の作業
+## 8. 未着手・今後の作業
 
 - [x] Git リポジトリ化（ブランチ `main`。`.venv/`・ビルド成果物・`local.properties` は除外）
 - [x] STEP 2: Android → Mosquitto への送信、PC 側 Subscriber（表示・保存）
-- [ ] STEP 3: AWS アカウント・AWS CLI・IoT Core（証明書）の準備 👤、フォアグラウンドサービス化
+- [x] STEP 3: AWS IoT Core 経由での送信（docomo LTE で確認）
+- [ ] 屋外を移動しながらの長時間テスト（GNSS 軌跡・VIO のずれ・回線切り替え時の再接続の確認）
+- メモ: ARCore はカメラを使うため画面表示中しか動かない。そのためフォアグラウンドサービス化は行わず、アプリ表示中は画面を消灯させない設計としている

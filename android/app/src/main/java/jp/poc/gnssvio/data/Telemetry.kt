@@ -67,12 +67,20 @@ data class CameraState(
     val sensorRotationDeg: Int = 90,
 )
 
+enum class LinkMode { LAN, AWS }
+
 data class LinkConfig(
+    val mode: LinkMode = LinkMode.LAN,
     val host: String = "",
     val port: Int = 1883,
     val deviceId: String = "poco-x7pro",
+    /** AWS IoT Core のポート（8883 か、ALPN を使う 443） */
+    val awsPort: Int = 8883,
     val enabled: Boolean = false,
 )
+
+/** アプリに同梱された AWS IoT 接続情報（null なら未同梱） */
+data class AwsInfo(val endpoint: String, val deviceId: String)
 
 enum class LinkStatus { OFF, CONNECTING, CONNECTED, ERROR }
 
@@ -93,5 +101,6 @@ object Telemetry {
     val vio = MutableStateFlow(VioState())
     val camera = MutableStateFlow(CameraState())
     val linkConfig = MutableStateFlow(LinkConfig())
+    val aws = MutableStateFlow<AwsInfo?>(null)
     val link = MutableStateFlow(LinkState())
 }

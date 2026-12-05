@@ -3,7 +3,9 @@ package jp.poc.gnssvio.net
 import android.content.Context
 import android.os.SystemClock
 import android.util.Log
+import jp.poc.gnssvio.data.AwsInfo
 import jp.poc.gnssvio.data.LinkConfig
+import jp.poc.gnssvio.data.LinkMode
 import jp.poc.gnssvio.data.LinkStatus
 import jp.poc.gnssvio.data.Telemetry
 import kotlinx.coroutines.CoroutineScope
@@ -34,13 +36,20 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
     private val prefs = context.getSharedPreferences("link", Context.MODE_PRIVATE)
     @Volatile private var client: MqttClient? = null
     @Volatile private var activeConfig: LinkConfig? = null
+    /** 接続中の端末 ID（トピック名に使う） */
+    @Volatile private var activeDevice: String? = null
+    private val aws: AwsTls? = runCatching { AwsTls.load(context) }
+        .onFailure { Log.e(TAG, "AWS 証明書の読み込みに失敗", it) }.getOrNull()
     private var jobs = emptyList<Job>()
     private var seqGnss = 0L
     private var seqVio = 0L
     private var seqImage = 0L
 
     init {
+        Telemetry.aws.value = aws?.let { AwsInfo(it.endpoint, it.deviceId) }
         Telemetry.linkConfig.value = LinkConfig(
+            mode = runCatching { LinkMode.valueOf(prefs.getString("mode", null) ?: "LAN") }.getOrDefault(LinkMode.LAN),
+            awsPort = prefs.getInt("awsPort", 8883),
             host = prefs.getString("host", null) ?: LinkConfig().host,
             port = prefs.getInt("port", LinkConfig().port),
             deviceId = prefs.getString("deviceId", null) ?: LinkConfig().deviceId,
@@ -49,7 +58,8 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
     }
 
     fun updateConfig(cfg: LinkConfig) {
-        prefs.edit().putString("host", cfg.host).putInt("port", cfg.port)
+        prefs.edit().putString("mode", cfg.mode.name).putInt("awsPort", cfg.awsPort)
+            .putString("host", cfg.host).putInt("port", cfg.port)
             .putString("deviceId", cfg.deviceId).putBoolean("enabled", cfg.enabled).apply()
         Telemetry.linkConfig.value = cfg
     }
@@ -71,7 +81,8 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
         Thread { disconnect(graceful = true) }.start()
     }
 
-    private fun topic(cfg: LinkConfig, type: String) = "gnssvio/${cfg.deviceId}/$type"
+    private fun deviceOf(cfg: LinkConfig) = if (cfg.mode == LinkMode.AWS) aws?.deviceId ?: cfg.deviceId else cfg.deviceId
+    private fun topic(cfg: LinkConfig, type: String) = "gnssvio/${deviceOf(cfg)}/$type"
 
     // ---- 接続管理 ---------------------------------------------------------
 
@@ -93,7 +104,12 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
         client = null
         setStatus(LinkStatus.CONNECTING)
         try {
-            val c = MqttClient("tcp://${cfg.host}:${cfg.port}", "gnssvio-${cfg.deviceId}", MemoryPersistence())
+            val isAws = cfg.mode == LinkMode.AWS
+            val tls = if (isAws) aws ?: error("AWS 証明書がアプリに同梱されていません（infra/aws/setup.ps1 を実行して再ビルド）") else null
+            val uri = if (tls != null) "ssl://${tls.endpoint}:${cfg.awsPort}" else "tcp://${cfg.host}:${cfg.port}"
+            val clientId = tls?.clientId ?: "gnssvio-${cfg.deviceId}"
+            val device = deviceOf(cfg)
+            val c = MqttClient(uri, clientId, MemoryPersistence())
             c.setCallback(object : MqttCallback {
                 override fun connectionLost(cause: Throwable?) {
                     Telemetry.link.update { it.copy(status = LinkStatus.ERROR, lastError = "切断: ${cause?.message ?: "unknown"}") }
@@ -104,14 +120,16 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
             val opts = MqttConnectOptions().apply {
                 isCleanSession = true
                 connectionTimeout = 5
-                keepAliveInterval = 20
+                keepAliveInterval = if (isAws) 30 else 20   // AWS IoT Core は 30 秒未満を受け付けない
                 maxInflight = 64
-                setWill(topic(cfg, "status"), Payloads.status(cfg.deviceId, false, appVersion).toString().toByteArray(), 1, true)
+                if (tls != null) socketFactory = tls.socketFactory(cfg.awsPort)
+                setWill(topic(cfg, "status"), Payloads.status(device, false, appVersion).toString().toByteArray(), 1, true)
             }
-            c.connect(opts)
+            c.connect(opts)   // CONNACK まで待つ（AWS は CONNACK 前の送信で切断するため）
             client = c
             activeConfig = cfg
-            c.publish(topic(cfg, "status"), Payloads.status(cfg.deviceId, true, appVersion).toString().toByteArray(), 1, true)
+            activeDevice = device
+            c.publish(topic(cfg, "status"), Payloads.status(device, true, appVersion).toString().toByteArray(), 1, true)
             Telemetry.link.update {
                 it.copy(status = LinkStatus.CONNECTED, connectedSinceMillis = System.currentTimeMillis(), lastError = null)
             }
@@ -124,11 +142,13 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
     private fun disconnect(graceful: Boolean) {
         val c = client ?: return
         val cfg = activeConfig
+        val device = activeDevice
         client = null
         activeConfig = null
+        activeDevice = null
         runCatching {
-            if (graceful && c.isConnected && cfg != null) {
-                c.publish(topic(cfg, "status"), Payloads.status(cfg.deviceId, false, appVersion).toString().toByteArray(), 1, true)
+            if (graceful && c.isConnected && cfg != null && device != null) {
+                c.publish(topic(cfg, "status"), Payloads.status(device, false, appVersion).toString().toByteArray(), 1, true)
             }
             c.disconnect(1000)
         }
@@ -165,7 +185,7 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
         while (scope.isActive) {
             val g = Telemetry.gnss.value
             if (g.running && (g.hasFix || g.satellites.isNotEmpty())) {
-                val id = activeConfig?.deviceId
+                val id = activeDevice
                 if (id != null) send("gnss", Payloads.gnss(id, ++seqGnss, g))
             }
             delay(1000)
@@ -176,7 +196,7 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
         var lastTs = 0L
         while (scope.isActive) {
             val v = Telemetry.vio.value
-            val id = activeConfig?.deviceId
+            val id = activeDevice
             if (id != null && v.timestampNs != lastTs && v.trackingState == "TRACKING") {
                 lastTs = v.timestampNs
                 send("vio", Payloads.vio(id, ++seqVio, v))
@@ -188,7 +208,7 @@ class MqttLink(context: Context, private val scope: CoroutineScope, private val 
     private suspend fun imageLoop() {
         Telemetry.camera.distinctUntilChangedBy { it.captureCount }.collect { c ->
             val jpeg = c.jpeg ?: return@collect
-            val id = activeConfig?.deviceId ?: return@collect
+            val id = activeDevice ?: return@collect
             send("image", Payloads.image(id, ++seqImage, c, jpeg))
         }
     }

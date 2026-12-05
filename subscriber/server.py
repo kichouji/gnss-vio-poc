@@ -6,7 +6,8 @@ MQTT Broker から gnssvio/+/# を購読し、
   - ブラウザ向けに WebSocket で中継し、ダッシュボード（static/）を配信
 する。
 
-  python subscriber/server.py --broker 127.0.0.1 --http-port 8080
+  python subscriber/server.py                 # STEP 2: LAN の Mosquitto
+  python subscriber/server.py --aws           # STEP 3: AWS IoT Core（secrets/aws の証明書を使用）
 """
 from __future__ import annotations
 
@@ -188,8 +189,11 @@ class Hub:
 
 
 # --------------------------------------------------------------------------- MQTT
-def start_mqtt(hub: Hub, host: str, port: int, topic: str) -> mqtt.Client:
-    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"gnssvio-subscriber-{int(time.time())}")
+def start_mqtt(hub: Hub, host: str, port: int, topic: str, tls: dict | None = None) -> mqtt.Client:
+    client_id = tls["client_id"] if tls else f"gnssvio-subscriber-{int(time.time())}"
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
+    if tls:
+        c.tls_set(ca_certs=tls["ca"], certfile=tls["cert"], keyfile=tls["key"])
 
     def on_connect(client, userdata, flags, reason_code, properties):
         log.info("MQTT connected %s:%d (%s) → subscribe %s", host, port, reason_code, topic)
@@ -250,8 +254,16 @@ async def main(args) -> None:
     data_root = Path(args.data).resolve()
     data_root.mkdir(parents=True, exist_ok=True)
     rec = Recorder(data_root)
-    hub = Hub(asyncio.get_running_loop(), rec, data_root, f"{args.broker}:{args.broker_port}")
-    client = start_mqtt(hub, args.broker, args.broker_port, args.topic)
+    tls = None
+    if args.aws:
+        sec = Path(args.aws_dir).resolve()
+        args.broker = (sec / "endpoint.txt").read_text().strip()
+        args.broker_port = 8883 if args.broker_port == 1883 else args.broker_port
+        tls = {"ca": str(sec / "AmazonRootCA1.pem"), "cert": str(sec / args.aws_thing / "cert.pem"),
+               "key": str(sec / args.aws_thing / "private.key"), "client_id": f"gnssvio-{args.aws_thing}"}
+    label = f"AWS IoT ({args.broker.split('.')[0][:6]}…:{args.broker_port})" if args.aws else f"{args.broker}:{args.broker_port}"
+    hub = Hub(asyncio.get_running_loop(), rec, data_root, label)
+    client = start_mqtt(hub, args.broker, args.broker_port, args.topic, tls)
 
     runner = web.AppRunner(build_app(hub), access_log=None)
     await runner.setup()
@@ -272,6 +284,9 @@ if __name__ == "__main__":
     ap.add_argument("--broker", default="127.0.0.1", help="MQTT Broker のホスト")
     ap.add_argument("--broker-port", type=int, default=1883)
     ap.add_argument("--topic", default="gnssvio/+/#")
+    ap.add_argument("--aws", action="store_true", help="AWS IoT Core に TLS(8883) で接続する")
+    ap.add_argument("--aws-dir", default=str(ROOT.parent / "secrets" / "aws"), help="setup.ps1 の出力先")
+    ap.add_argument("--aws-thing", default="pc-subscriber", help="使用する証明書の Thing 名")
     ap.add_argument("--data", default=str(ROOT.parent / "data"), help="保存先のルート")
     ap.add_argument("--host", default="127.0.0.1", help="ダッシュボードの待受アドレス")
     ap.add_argument("--http-port", type=int, default=8080)

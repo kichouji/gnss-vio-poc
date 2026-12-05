@@ -41,7 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import jp.poc.gnssvio.data.AwsInfo
 import jp.poc.gnssvio.data.LinkConfig
+import jp.poc.gnssvio.data.LinkMode
 import jp.poc.gnssvio.data.LinkState
 import jp.poc.gnssvio.data.LinkStatus
 import java.util.Locale
@@ -61,19 +63,23 @@ fun linkLabel(s: LinkStatus): String = when (s) {
 }
 
 @Composable
-fun LinkPage(cfg: LinkConfig, link: LinkState, now: Long, onApply: (LinkConfig) -> Unit) {
+fun LinkPage(cfg: LinkConfig, link: LinkState, aws: AwsInfo?, now: Long, onApply: (LinkConfig) -> Unit) {
     var host by remember(cfg.host) { mutableStateOf(cfg.host) }
     var port by remember(cfg.port) { mutableStateOf(cfg.port.toString()) }
     var device by remember(cfg.deviceId) { mutableStateOf(cfg.deviceId) }
+    var mode by remember(cfg.mode) { mutableStateOf(cfg.mode) }
+    var awsPort by remember(cfg.awsPort) { mutableStateOf(cfg.awsPort) }
     val color by animateColorAsState(linkColor(link.status), label = "lc")
+    val isAws = cfg.mode == LinkMode.AWS
+    val url = if (isAws) "ssl://${aws?.endpoint?.substringBefore('.') ?: "?"}….amazonaws.com:${cfg.awsPort}" else "tcp://${cfg.host}:${cfg.port}"
 
     Row(verticalAlignment = Alignment.CenterVertically) {
         StatusOrb(color, link.status == LinkStatus.CONNECTED || link.status == LinkStatus.CONNECTING)
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
-            Caption("MQTT Broker")
+            Caption(if (isAws) "AWS IoT Core" else "MQTT Broker (LAN)")
             Text(linkLabel(link.status), color = Palette.Text, fontSize = 22.sp, fontWeight = FontWeight.Black)
-            Text("tcp://${cfg.host}:${cfg.port}", color = Palette.TextDim, fontSize = 11.sp, fontFamily = Palette.Mono)
+            Text(url, color = Palette.TextDim, fontSize = 11.sp, fontFamily = Palette.Mono, maxLines = 1)
             if (link.status == LinkStatus.CONNECTED) {
                 val sec = (now - link.connectedSinceMillis).coerceAtLeast(0) / 1000
                 Text(String.format(Locale.US, "接続 %d:%02d", sec / 60, sec % 60), color = Palette.TextFaint, fontSize = 10.sp, fontFamily = Palette.Mono)
@@ -98,14 +104,33 @@ fun LinkPage(cfg: LinkConfig, link: LinkState, now: Long, onApply: (LinkConfig) 
     Spacer(Modifier.height(14.dp))
     Caption("Connection")
     Spacer(Modifier.height(6.dp))
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Field("Host", host, { host = it.trim() }, Modifier.weight(1f), KeyboardType.Uri)
-        Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.width(84.dp), KeyboardType.Number)
+    Segmented(listOf("LAN (STEP 2)", "AWS IoT (STEP 3)"), if (mode == LinkMode.AWS) 1 else 0) {
+        mode = if (it == 1) LinkMode.AWS else LinkMode.LAN
     }
     Spacer(Modifier.height(8.dp))
-    Field("Device ID", device, { device = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(32) }, Modifier.fillMaxWidth(), KeyboardType.Ascii)
+    if (mode == LinkMode.LAN) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field("Host", host, { host = it.trim() }, Modifier.weight(1f), KeyboardType.Uri)
+            Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.width(84.dp), KeyboardType.Number)
+        }
+        Spacer(Modifier.height(8.dp))
+        Field("Device ID", device, { device = it.filter { c -> c.isLetterOrDigit() || c == '-' || c == '_' }.take(32) }, Modifier.fillMaxWidth(), KeyboardType.Ascii)
+    } else if (aws == null) {
+        Text("AWS の証明書がアプリに同梱されていません。PC で infra/aws/setup.ps1 を実行してから再ビルドしてください。",
+            color = Palette.Rose, fontSize = 11.sp, lineHeight = 15.sp)
+    } else {
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF)).padding(horizontal = 12.dp, vertical = 8.dp)) {
+            Caption("Endpoint")
+            Text(aws.endpoint, color = Palette.Text, fontSize = 11.sp, fontFamily = Palette.Mono)
+            Spacer(Modifier.height(4.dp))
+            Caption("Thing / 証明書")
+            Text(aws.deviceId + "  (X.509, TLS 1.2)", color = Palette.Text, fontSize = 11.sp, fontFamily = Palette.Mono)
+        }
+        Spacer(Modifier.height(8.dp))
+        Segmented(listOf("8883  MQTT/TLS", "443  ALPN"), if (awsPort == 443) 1 else 0) { awsPort = if (it == 1) 443 else 8883 }
+    }
     Spacer(Modifier.height(12.dp))
-    val newCfg = LinkConfig(host, port.toIntOrNull() ?: 1883, device.ifBlank { "poco-x7pro" }, cfg.enabled)
+    val newCfg = LinkConfig(mode, host, port.toIntOrNull() ?: 1883, device.ifBlank { "poco-x7pro" }, awsPort, cfg.enabled)
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (cfg.enabled && newCfg != cfg) {
             ActionButton("設定を反映", listOf(Palette.Amber, Palette.Rose), Modifier.weight(1f)) { onApply(newCfg) }
@@ -119,10 +144,25 @@ fun LinkPage(cfg: LinkConfig, link: LinkState, now: Long, onApply: (LinkConfig) 
     Spacer(Modifier.height(12.dp))
     Caption("Topics")
     Spacer(Modifier.height(4.dp))
+    val topicDevice = if (isAws) aws?.deviceId ?: cfg.deviceId else cfg.deviceId
     listOf("gnss" to "1 Hz", "vio" to "10 Hz", "image" to "1 / s", "status" to "retain").forEach { (t, r) ->
         Row(Modifier.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("gnssvio/${cfg.deviceId}/$t", color = Palette.TextDim, fontSize = 11.sp, fontFamily = Palette.Mono, modifier = Modifier.weight(1f))
+            Text("gnssvio/$topicDevice/$t", color = Palette.TextDim, fontSize = 11.sp, fontFamily = Palette.Mono, modifier = Modifier.weight(1f))
             Text(r, color = Palette.TextFaint, fontSize = 10.sp, fontFamily = Palette.Mono)
+        }
+    }
+}
+
+@Composable
+private fun Segmented(items: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().height(36.dp).clip(CircleShape).background(Color(0x14FFFFFF)).padding(3.dp)) {
+        items.forEachIndexed { i, label ->
+            Box(
+                Modifier.weight(1f).height(30.dp).clip(CircleShape)
+                    .background(if (i == selected) Brush.horizontalGradient(listOf(Palette.Violet.copy(alpha = 0.5f), Palette.Cyan.copy(alpha = 0.35f))) else SolidColor(Color.Transparent))
+                    .clickable { onSelect(i) },
+                contentAlignment = Alignment.Center,
+            ) { Text(label, color = if (i == selected) Color.White else Palette.TextDim, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1) }
         }
     }
 }

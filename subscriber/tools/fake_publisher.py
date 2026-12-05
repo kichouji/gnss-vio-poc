@@ -1,6 +1,7 @@
 """端末なしで Subscriber を確認するための疑似 Publisher（Android と同じペイロード形式）。
 
   python subscriber/tools/fake_publisher.py --broker 127.0.0.1 --seconds 60
+  python subscriber/tools/fake_publisher.py --aws --seconds 30   # AWS IoT Core へ（スマホの証明書を使用）
 """
 import argparse
 import base64
@@ -12,6 +13,7 @@ import time
 
 import numpy as np
 import paho.mqtt.client as mqtt
+from pathlib import Path
 from PIL import Image, ImageDraw
 
 CONST = [("GPS", 12), ("QZSS", 4), ("Galileo", 9), ("BeiDou", 14), ("GLONASS", 8)]
@@ -38,13 +40,31 @@ def main():
     ap.add_argument("--port", type=int, default=1883)
     ap.add_argument("--device", default="fake-device")
     ap.add_argument("--seconds", type=float, default=60)
+    ap.add_argument("--aws", action="store_true", help="AWS IoT Core に接続（Thing poco-x7pro の証明書を使用）")
     a = ap.parse_args()
 
+    client_id = f"fake-{a.device}"
+    if a.aws:
+        sec = Path(__file__).resolve().parents[2] / "secrets" / "aws"
+        a.device = "poco-x7pro"            # IoT ポリシーで送信先が gnssvio/poco-x7pro/* に限定されている
+        a.broker = (sec / "endpoint.txt").read_text().strip()
+        a.port = 8883
+        client_id = "gnssvio-poco-x7pro"
     topic = lambda t: f"gnssvio/{a.device}/{t}"
-    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"fake-{a.device}")
+    c = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=client_id)
+    if a.aws:
+        c.tls_set(ca_certs=str(sec / "AmazonRootCA1.pem"), certfile=str(sec / "poco-x7pro" / "cert.pem"),
+                  keyfile=str(sec / "poco-x7pro" / "private.key"))
     c.will_set(topic("status"), json.dumps({"v": 1, "type": "status", "device": a.device, "online": False, "t": 0}), 1, True)
+    c.on_disconnect = lambda *x: print(time.strftime("%X"), "disconnected:", x[3], flush=True)
+    c.on_connect = lambda *x: print(time.strftime("%X"), "connected:", x[3], flush=True)
     c.connect(a.broker, a.port)
     c.loop_start()
+    # CONNACK を受け取る前に送信すると AWS IoT Core に切断されるため、接続完了を待つ
+    for _ in range(100):
+        if c.is_connected():
+            break
+        time.sleep(0.05)
     now_ms = lambda: int(time.time() * 1000)
     c.publish(topic("status"), json.dumps({"v": 1, "type": "status", "device": a.device, "t": now_ms(),
                                             "online": True, "app": "fake", "model": "Simulator", "android": "-"}), 1, True)
