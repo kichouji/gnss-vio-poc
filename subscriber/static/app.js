@@ -18,6 +18,7 @@ const S = {
   stats: null, wsOk: false,
   series: { hacc: [], sats: [], vspd: [], rate: [] },
   raw: [], rawFilter: "all", rawQuery: "", paused: false, selected: null,
+  lastSeq: {}, late: 0,
   dirty: { track: true, vio: true, sky: true, cn0: true, att: true, spark: true },
 };
 const SERIES_SPAN = 180; // 秒
@@ -54,9 +55,30 @@ function connect() {
   };
 }
 
+// AWS IoT Core はメッセージの順番を保証しない。種類・端末ごとの通し番号（seq）より
+// 古いものは「遅れて届いたもの」として画面の状態には反映しない（生データ一覧には出す）。
+// 番号が大きく戻った場合や online の status が来た場合は、アプリが再起動したとみなす。
+const SEQ_RESTART = 100;
+function isLate(kind, p) {
+  if (typeof p.seq !== "number") return false;
+  const key = kind + "/" + p.device;
+  const last = S.lastSeq[key];
+  if (last != null && p.seq <= last && last - p.seq < SEQ_RESTART) {
+    S.late++;
+    return true;
+  }
+  S.lastSeq[key] = p.seq;
+  return false;
+}
+
 function handleEvent(ev) {
   const p = ev.payload;
   if (typeof p !== "object" || p === null) return;
+  if (ev.kind === "status" && p.online) {
+    Object.keys(S.lastSeq).filter((k) => k.endsWith("/" + p.device)).forEach((k) => delete S.lastSeq[k]);
+    return;
+  }
+  if (isLate(ev.kind, p)) return;
   if (ev.kind === "gnss") onGnss(p, ev);
   else if (ev.kind === "vio") onVio(p, ev);
   else if (ev.kind === "image") onImage(p, ev);
@@ -122,11 +144,14 @@ function onVio(p, ev) {
   const st = $("vio-state");
   st.textContent = p.tracking + (p.failure ? ` · ${p.failure}` : "");
   st.className = "badge " + (p.tracking === "TRACKING" ? "ok" : "warn");
+  // 原点リセット・アプリ再起動・端末の切り替えを検出したら軌跡を描き直す。
+  // 遅れて届いたメッセージは handleEvent で除いてあるので、累積距離が減るのは原点リセットのときだけ
+  const L = S.lastVio;
+  if (L && (p.device !== L.device || p.seq < L.seq || p.dist + 0.05 < L.dist)) { S.vioPath = []; S.lastVioPos = null; }
   const last = S.vioPath[S.vioPath.length - 1];
-  if (!last || Math.hypot(x - last.x, z - last.z) > 0.02) S.vioPath.push({ x, z });
-  if (S.vioPath.length > 6000) S.vioPath.shift();
-  // 原点リセットを検出（距離が減った）
-  if (S.lastVio && (p.dist + 0.01 < S.lastVio.dist || p.device !== S.lastVio.device)) { S.vioPath = [{ x, z }]; S.lastVioPos = null; }
+  // 10 cm 以上動いたら 1 点。2 万点（約 2 km 分）を超えたら古い点から捨てる
+  if (!last || Math.hypot(x - last.x, z - last.z) > 0.1) S.vioPath.push({ x, z });
+  if (S.vioPath.length > 20000) S.vioPath.shift();
   if (S.lastVioPos) {
     const dt = (p.t - S.lastVioT) / 1000;
     if (dt > 0 && dt < 2) {
@@ -420,7 +445,8 @@ function renderChips() {
   $("session").textContent = `data/${st.session}  ${(st.bytes_saved / 1048576).toFixed(1)} MB`;
   $("session").parentElement.title = st.session_path;
   const c = st.counts || {};
-  $("counts").textContent = `gnss ${c.gnss || 0} · vio ${c.vio || 0} · image ${c.image || 0} · status ${c.status || 0}`;
+  $("counts").textContent = `gnss ${c.gnss || 0} · vio ${c.vio || 0} · image ${c.image || 0} · status ${c.status || 0}` +
+    (S.late ? ` · 順番の入れ替わり ${S.late}（表示から除外）` : "");
 }
 function setChip(id, cls, text) {
   const el = $(id);
