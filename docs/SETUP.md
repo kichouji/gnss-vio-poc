@@ -113,6 +113,8 @@ python -m venv .venv
 | [broker/docker-compose.yml](../broker/docker-compose.yml) | `eclipse-mosquitto:2.0.20`、ポート 1883 / 9001、`restart: unless-stopped` |
 | [broker/config/mosquitto.conf](../broker/config/mosquitto.conf) | 1883（MQTT）、9001（WebSocket）、匿名接続許可（LAN 検証用） |
 
+プロジェクト直下で実行します（`$PWD` が今いるフォルダに置き換わります）。
+
 ```powershell
 wsl -d Ubuntu-24.04 --cd "$PWD\broker" -- docker compose up -d
 ```
@@ -152,7 +154,7 @@ netsh interface portproxy show v4tov4
 Get-NetTCPConnection -LocalPort 1883 -State Listen
 ```
 
-Python で送受信を確認します（`<PCのIP>` は PC の LAN IP。今回の環境では <PCのIP>）。
+Python で送受信を確認します（`<PCのIP>` は PC の LAN IP。`ipconfig` の IPv4 アドレスで確認できます）。
 
 ```python
 import time, paho.mqtt.client as mqtt
@@ -281,8 +283,8 @@ Mosquitto（2-1）が起動していることを確認してから、プロジ�
 
 ### 5-2. スマホから送信 👤
 
-1. スマホを **PC と同じ Wi-Fi**（192.168.x.x）に接続する（モバイル回線の ON/OFF は関係ない）
-2. アプリの **LINK** タブで Host（PC の LAN IP）・Port・Device ID を確認し、**「送信を開始」** を押す
+1. スマホを **PC と同じ Wi-Fi**（PC と同じネットワーク。例: 192.168.1.x）に接続する（モバイル回線の ON/OFF は関係ない）
+2. アプリの **LINK** タブで Host に PC の LAN IP を入力し（初期値は空）、Port・Device ID を確認して、**「送信を開始」** を押す
 3. 状態が「送信中」になり、送信件数が増えれば OK。設定はアプリに保存され、次回起動時も引き継がれる
 
 到達確認（スマホから PC の 1883 番に届くか）:
@@ -431,11 +433,11 @@ IoT Core はメッセージ数（5 KB 単位）で課金され、送信と Subsc
 | `INSTALL_FAILED_USER_RESTRICTED` | Xiaomi のインストール確認ダイアログが拒否・タイムアウトした | 「USB 経由でインストール」をオンにし、インストール時の確認ダイアログを許可して再実行 |
 | Gradle が `Unable to establish loopback connection` で起動しない | `TEMP` が 8.3 形式の短縮パス（`C:\Users\ABCDEF~1\...`）になっている環境で、JDK の内部通信に失敗する | ビルド前に `TEMP` / `TMP` を短縮名を含まないパスに変える（下記）。Android Studio からのビルドでは通常発生しない |
 | `checkDebugAarMetadata` で「compile against version 37.1 or later」 | Compose BOM 2026.12.00 が Android 37.1 を要求 | `app/build.gradle.kts` に `compileSdkMinor = 1` を指定（設定済み） |
-| スマホから 1883 に接続できない | WSL2 の NAT ／ファイアウォール／Public プロファイル | 2-2 の設定を確認。スマホと PC が同じサブネット（192.168.x.x）にいるか確認 |
+| スマホから 1883 に接続できない | WSL2 の NAT ／ファイアウォール／Public プロファイル | 2-2 の設定を確認。スマホと PC が同じサブネット（PC と同じ 192.168.x.x など）にいるか確認 |
 | AWS IoT Core に接続した直後に切断される（`Unspecified error`） | CONNACK を受け取る前に PUBLISH を送ると AWS IoT Core に切断される | 接続完了を待ってから送信する（アプリ・疑似 Publisher とも対応済み） |
 | `setup.ps1` が何も出力せず止まる | 補助関数名 `Aws` が `aws` コマンドと同名で、自分自身を再帰呼び出ししていた | 関数名を `Invoke-Aws` に変更済み |
 | SSO の認証切れ（`Token has expired` など） | SSO のセッションは許可セットのセッション時間（8 時間）で切れる | `aws sso login --profile gnssvio` |
-| LINK タブが「接続失敗」、`ip route get` が `Network is unreachable` | スマホが Wi-Fi に未接続（Wi-Fi はオンだがどのネットワークにもつながっていない） | 設定 → Wi-Fi で自宅のネットワークに接続する。`adb shell "ip -4 addr show wlan0"` で 192.168.x.x が付いていることを確認 |
+| LINK タブが「接続失敗」、`ip route get` が `Network is unreachable` | スマホが Wi-Fi に未接続（Wi-Fi はオンだがどのネットワークにもつながっていない） | 設定 → Wi-Fi で自宅のネットワークに接続する。`adb shell "ip -4 addr show wlan0"` で PC と同じネットワークの IP が付いていることを確認 |
 | VIO が `PAUSED` で「暗すぎます」等が出る | カメラが塞がれている・暗い・特徴が少ない | 明るく模様のある方向に向け、端末をゆっくり動かす |
 
 コマンドラインビルドで TEMP を回避する例:

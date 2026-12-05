@@ -71,6 +71,7 @@ enum class LinkMode { LAN, AWS }
 
 data class LinkConfig(
     val mode: LinkMode = LinkMode.LAN,
+    /** LAN の Mosquitto を動かしている PC の IP。初期値は空で、LINK タブで入力する */
     val host: String = "",
     val port: Int = 1883,
     val deviceId: String = "poco-x7pro",

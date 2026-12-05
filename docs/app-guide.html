@@ -1,0 +1,661 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GNSS×VIO アプリ解説</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday learning: a curious, friendly field guide for a beginner engineer
+   IDEA the one second inside the phone, followed like a letter travelling from sky to PC
+   PICTURE a large working diagram: satellites + camera feed the phone, a letter travels via MQTT and AWS to the PC
+   COLOUR ice ground, deep ink, hot pink for "the thing moving now", sea blue as support
+   TYPE Space Grotesk for numbers and Latin, Zen Kaku Gothic New for Japanese
+   LAYOUT title across the top, mechanism full width beneath; chapters alternate text and drawing; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#dff1f7,#06222e);--ink:light-dark(#06222e,#dff1f7);--dim:light-dark(#3f5f6c,#9cc0cc);--pink:#ff2e7e;--sea:light-dark(#1a6f8a,#5fc3e0);--panel:light-dark(#ffffff,#0b2f3d);--line:light-dark(#b9dbe6,#1d4a5a);--code:light-dark(#06222e,#031820);--codeink:#dff1f7}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.85 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Space Grotesk","Zen Kaku Gothic New",sans-serif;letter-spacing:-.02em;line-height:1.15;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5.2vw,52px);font-weight:700}
+h2{font-size:clamp(26px,3.6vw,38px);font-weight:700;margin-bottom:.5em}
+h3{font-size:19px;font-weight:700;margin:1.6em 0 .4em}
+p{margin:.7em 0;max-width:68ch}
+a{color:var(--sea)}
+.band{padding-block:clamp(28px,4vw,64px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.lead{font-size:18px;color:var(--dim);max-width:62ch}
+.num{font-family:"Space Grotesk",sans-serif;font-weight:700}
+.hero-fig{margin:28px 0 0;background:var(--panel);border-radius:22px;padding:12px;border:1px solid var(--line)}
+.hero-fig svg{display:block;width:100%;height:auto}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:12px;margin-top:20px}
+.stat b{display:block;font:700 clamp(28px,4vw,40px)/1.1 "Space Grotesk",sans-serif}
+.stat span{font-size:14px;color:var(--dim)}
+.note{font-size:13px;color:var(--dim)}
+nav.toc{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px);border-block:1px solid var(--line)}
+.toc .scroll{display:flex;gap:6px;padding:10px max(5vw,16px);overflow-x:auto;white-space:nowrap}
+.toc a{flex:none;text-decoration:none;color:var(--ink);font-size:14px;padding:6px 12px;border-radius:999px;background:var(--panel);border:1px solid var(--line)}
+.toc a:hover,.toc a:focus-visible{border-color:var(--pink);outline:none}
+@media(max-width:900px){nav.toc{position:static}}
+.chap{border-top:1px solid var(--line)}
+.chap.alt{background:var(--panel)}
+.kicker{font-size:15px;color:var(--pink);font-weight:700;margin-bottom:6px}
+.two{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(20px,4vw,48px);align-items:start}
+@media(max-width:860px){.two{grid-template-columns:minmax(0,1fr)}}
+figure{margin:0}
+.fig{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:14px}
+.chap.alt .fig{background:var(--bg)}
+.chap:not(.alt) .fig{background:var(--panel)}
+.fig svg{display:block;width:100%;height:auto}
+figcaption{font-size:14px;color:var(--dim);margin-top:8px;line-height:1.6}
+.scroll{overflow-x:auto}
+.wide svg{min-width:540px}
+pre{overflow-x:auto;background:var(--code);color:var(--codeink);border-radius:14px;padding:14px 16px;font:13.5px/1.6 ui-monospace,"Cascadia Mono",Consolas,monospace;margin:12px 0}
+pre .c{color:#7fb3c4}
+pre .k{color:#ff86b4}
+code{font:0.92em ui-monospace,"Cascadia Mono",Consolas,monospace;background:color-mix(in srgb,var(--sea) 14%,transparent);padding:1px 5px;border-radius:5px;overflow-wrap:anywhere}
+.aside{border-left:3px solid var(--pink);padding:4px 0 4px 16px;margin:18px 0;max-width:68ch}
+.aside b{color:var(--pink)}
+svg .ink{fill:none;stroke:currentColor}
+svg .fillink{fill:currentColor}
+svg .t{fill:currentColor;font:12.5px "Zen Kaku Gothic New",sans-serif}
+svg .ts{fill:currentColor;font:11px "Zen Kaku Gothic New",sans-serif;opacity:.75}
+svg .tb{fill:currentColor;font:700 13px "Space Grotesk","Zen Kaku Gothic New",sans-serif}
+svg .pink{fill:var(--pink)}
+svg .spink{stroke:var(--pink);fill:none}
+svg .sea{fill:var(--sea)}
+svg .ssea{stroke:var(--sea);fill:none}
+svg .card{fill:var(--panel);stroke:var(--line)}
+svg .bgc{fill:var(--bg);stroke:var(--line)}
+svg text{paint-order:stroke;stroke:var(--panel);stroke-width:3px}
+.chap.alt svg text{stroke:var(--bg)}
+.hero-fig svg text{stroke:var(--panel)}
+.seg{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+.seg button{font:inherit;font-size:14px;min-height:44px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.seg button:focus-visible,input:focus-visible{outline:2px solid var(--pink);outline-offset:2px}
+.toy{position:relative;height:300px}
+.toy>svg{position:absolute;inset:0;width:100%;height:100%}
+.toymsg{min-height:3.4em;font-size:15px}
+.calc{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:760px){.calc{grid-template-columns:minmax(0,1fr)}}
+.ctl{margin-bottom:14px}
+.ctl label{display:flex;justify-content:space-between;gap:8px;font-size:15px}
+.ctl output{font-family:"Space Grotesk",sans-serif;font-weight:700;white-space:nowrap}
+input[type=range]{width:100%;height:44px;accent-color:var(--pink)}
+.res b{font:700 clamp(30px,4.6vw,46px)/1.1 "Space Grotesk",sans-serif;white-space:nowrap}
+.res div{margin-bottom:12px}
+.res span{display:block;font-size:14px;color:var(--dim)}
+.bar{display:flex;height:22px;border-radius:6px;overflow:hidden;margin:6px 0 4px;background:var(--line)}
+.bar i{display:block;height:100%}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--dim)}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.cases{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:18px 28px;margin-top:10px}
+.case h3{margin-top:.6em}
+.case p{font-size:15.5px;margin:.4em 0}
+.case .lesson{color:var(--pink);font-weight:700;font-size:14.5px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:14px;color:var(--dim);font-weight:700}
+td code{white-space:nowrap}
+.foot{font-size:14px;color:var(--dim)}
+@media(max-width:600px){body{font-size:16px}table{font-size:13.5px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:block;border:0;padding:2px 0}.stack td::before{content:attr(data-l);display:block;font-size:12.5px;color:var(--dim)}td code{white-space:normal}}
+@media(prefers-reduced-motion:reduce){.moving{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band">
+<div class="wrap">
+  <h1>スマホが「いまどこ？」に答えて、<br>遠くの PC に知らせるまで</h1>
+  <p class="lead">ポケットの中のスマホは、1 秒間に何十回も自分の居場所を確かめています。今回のアプリは、その答えを<strong>宇宙の衛星</strong>と<strong>カメラの目</strong>の 2 つの方法で集め、写真を添えて手紙にし、インターネットの向こうの PC に届けます。この解説では、その 1 秒の中で起きていることを、実際のコードと測った数字でたどっていきます。</p>
+
+  <figure class="hero-fig">
+  <div class="scroll wide">
+  <svg viewBox="0 0 1000 380" role="img" aria-label="衛星の電波とカメラの映像がスマホに入り、MQTT の手紙として AWS IoT Core を経由して自宅 PC に届く仕組み">
+    <defs>
+      <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker>
+      <marker id="ahp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#ff2e7e"/></marker>
+      <g id="sat"><rect x="-9" y="-6" width="18" height="12" rx="2" class="fillink"/><rect x="-30" y="-4" width="18" height="8" class="sea"/><rect x="12" y="-4" width="18" height="8" class="sea"/></g>
+    </defs>
+    <!-- 空と衛星 -->
+    <path d="M40 60 Q 190 0 340 60" class="ink" stroke-dasharray="3 6" opacity=".5"/>
+    <use href="#sat" x="80" y="58"/><use href="#sat" x="190" y="28"/><use href="#sat" x="300" y="58"/>
+    <text x="190" y="88" text-anchor="middle" class="t">GNSS 衛星（GPS・みちびき・Galileo など）</text>
+    <g class="ssea" stroke-width="1.5" opacity=".8">
+      <path d="M86 74 L 168 178"/><path d="M190 100 L 190 176"/><path d="M294 74 L 212 178"/>
+    </g>
+    <text x="96" y="140" class="ts">時刻つきの電波</text>
+    <!-- 景色とカメラ -->
+    <rect x="40" y="250" width="120" height="90" rx="10" class="bgc"/>
+    <path d="M52 330 L 82 286 L 104 314 L 122 294 L 148 330z" class="sea" opacity=".55"/>
+    <g class="pink"><circle cx="82" cy="288" r="3.5"/><circle cx="104" cy="312" r="3.5"/><circle cx="122" cy="296" r="3.5"/><circle cx="66" cy="318" r="3.5"/><circle cx="140" cy="320" r="3.5"/></g>
+    <text x="100" y="364" text-anchor="middle" class="t">景色の特徴点</text>
+    <path d="M162 290 L 168 266" class="ink" stroke-width="1.5" marker-end="url(#ah)"/>
+    <!-- スマホ -->
+    <rect x="170" y="176" width="96" height="176" rx="16" class="card" stroke-width="2"/>
+    <rect x="180" y="194" width="76" height="132" rx="6" class="bgc"/>
+    <circle cx="218" cy="186" r="3" class="fillink"/>
+    <text x="218" y="226" text-anchor="middle" class="tb">GNSS</text>
+    <text x="218" y="252" text-anchor="middle" class="tb">VIO</text>
+    <text x="218" y="278" text-anchor="middle" class="tb">CAM</text>
+    <rect x="186" y="292" width="64" height="24" rx="12" class="pink"/>
+    <text x="218" y="309" text-anchor="middle" class="t" style="fill:#fff;stroke:none">送信中</text>
+    <text x="218" y="372" text-anchor="middle" class="t">POCO X7 Pro（アプリ）</text>
+    <!-- 経路 -->
+    <path id="route" d="M268 262 C 360 262 380 170 470 170 L 640 170 C 720 170 740 262 820 262" class="ink" stroke-width="2" stroke-dasharray="2 0"/>
+    <path d="M268 262 C 360 262 380 170 470 170 L 640 170 C 720 170 740 262 820 262" class="spink" stroke-width="3" marker-end="url(#ahp)" opacity=".9"/>
+    <text x="360" y="208" text-anchor="middle" class="t">MQTT の手紙</text>
+    <text x="360" y="226" text-anchor="middle" class="ts">GNSS 1 回/秒・VIO 10 回/秒・写真 1 枚/秒</text>
+    <!-- クラウド -->
+    <path d="M482 140 a34 34 0 0 1 60 -28 a40 40 0 0 1 74 14 a28 28 0 0 1 4 56 h-132 a26 26 0 0 1 -6 -42z" class="card" stroke-width="2"/>
+    <text x="552" y="160" text-anchor="middle" class="tb">AWS IoT Core</text>
+    <text x="552" y="214" text-anchor="middle" class="ts">証明書で本人確認・TLS で暗号化</text>
+    <text x="552" y="250" text-anchor="middle" class="ts">docomo の LTE 回線を通って</text>
+    <!-- PC -->
+    <rect x="822" y="200" width="150" height="100" rx="10" class="card" stroke-width="2"/>
+    <rect x="834" y="212" width="126" height="76" rx="4" class="bgc"/>
+    <path d="M846 270 Q 870 236 890 252 T 944 228" class="spink" stroke-width="2"/>
+    <rect x="880" y="300" width="34" height="18" class="fillink" opacity=".25"/>
+    <text x="897" y="340" text-anchor="middle" class="t">自宅 PC（表示・保存）</text>
+    <!-- 動く手紙 -->
+    <g class="moving"><circle r="7" class="pink"><animateMotion dur="3.2s" repeatCount="indefinite" rotate="auto"><mpath href="#route"/></animateMotion></circle></g>
+  </svg>
+  </div>
+  </figure>
+
+  <div class="stats">
+    <div class="stat"><b>60 回/秒</b><span>VIO がカメラから位置と向きを更新</span></div>
+    <div class="stat"><b>±1.6 m</b><span>GNSS の水平精度（中央値）</span></div>
+    <div class="stat"><b>約 70 本</b><span>同時に受信している衛星の電波</span></div>
+    <div class="stat"><b>約 0.7 秒</b><span>docomo 回線から自宅 PC に届くまで</span></div>
+  </div>
+  <p class="note">数値は 2026 年 12 月、POCO X7 Pro を自宅の窓際で動かして測ったもの。遅延には端末と PC の時計のずれも含まれます。</p>
+</div>
+</header>
+
+<nav class="toc" aria-label="目次"><div class="scroll">
+  <a href="#start">全体の流れ</a><a href="#gnss">衛星で測る</a><a href="#vio">カメラで測る</a><a href="#camera">写真を撮る</a><a href="#screen">画面を描く</a><a href="#mqtt">手紙を出す</a><a href="#aws">鍵をかける</a><a href="#cases">事件簿</a><a href="#map">ファイルの地図</a><a href="#next">次の一歩</a>
+</div></nav>
+
+<section class="band chap" id="start">
+<div class="wrap two">
+  <div>
+    <div class="kicker">はじめに</div>
+    <h2>アプリは 3 つの「感覚」と 1 枚の掲示板でできている</h2>
+    <p>このアプリの中身を一言でいうと、<strong>センサーから集めた情報を 1 か所の掲示板に貼り、それを画面と通信係がそれぞれ読みにいく</strong>仕組みです。</p>
+    <p>感覚は 3 つあります。宇宙から届く電波で地球上の絶対的な位置を知る <strong>GNSS</strong>、カメラの映像と体の傾きセンサーで「出発点からどれだけ動いたか」を知る <strong>VIO</strong>、そして景色を写真として残す <strong>カメラ</strong>です。</p>
+    <p>集めた情報は <code>Telemetry</code> という掲示板に書き込まれます。画面はそれを見て描き直し、通信係（<code>MqttLink</code>）はそれを手紙にして送り出します。書く人と読む人がお互いを知らなくてよいのがポイントで、あとから「送信」という機能を足しても、センサー側のコードは 1 行も変えずに済みました。</p>
+    <div class="aside"><b>読み方のヒント：</b>各章は「仕組み → このアプリでのコード → 実際に測った数字」の順に並んでいます。気になる章から読んでも大丈夫です。</div>
+  </div>
+  <figure class="fig">
+    <svg viewBox="0 0 460 330" role="img" aria-label="センサーが掲示板 Telemetry に書き込み、画面と通信係が読む構造">
+      <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect x="20" y="20" width="120" height="56" rx="10" class="card"/><text x="80" y="44" text-anchor="middle" class="tb">GnssTracker</text><text x="80" y="64" text-anchor="middle" class="ts">衛星・位置</text>
+      <rect x="20" y="136" width="120" height="56" rx="10" class="card"/><text x="80" y="160" text-anchor="middle" class="tb">ArRenderer</text><text x="80" y="180" text-anchor="middle" class="ts">VIO・カメラ画像</text>
+      <rect x="20" y="252" width="120" height="56" rx="10" class="card"/><text x="80" y="276" text-anchor="middle" class="tb">LinkPage</text><text x="80" y="296" text-anchor="middle" class="ts">接続の設定</text>
+      <rect x="190" y="60" width="96" height="210" rx="12" class="pink" opacity=".12"/>
+      <rect x="190" y="60" width="96" height="210" rx="12" class="spink" stroke-width="2"/>
+      <text x="238" y="96" text-anchor="middle" class="tb">Telemetry</text><text x="238" y="116" text-anchor="middle" class="ts">掲示板</text>
+      <text x="238" y="152" text-anchor="middle" class="ts">gnss</text><text x="238" y="176" text-anchor="middle" class="ts">vio</text><text x="238" y="200" text-anchor="middle" class="ts">camera</text><text x="238" y="224" text-anchor="middle" class="ts">link</text>
+      <g class="ink" stroke-width="1.5"><path d="M140 48 L 188 100" marker-end="url(#a2)"/><path d="M140 164 L 188 170" marker-end="url(#a2)"/><path d="M140 280 L 188 236" marker-end="url(#a2)"/></g>
+      <text x="164" y="140" text-anchor="middle" class="ts">書く</text>
+      <rect x="330" y="80" width="112" height="56" rx="10" class="card"/><text x="386" y="104" text-anchor="middle" class="tb">MainScreen</text><text x="386" y="124" text-anchor="middle" class="ts">画面に描く</text>
+      <rect x="330" y="196" width="112" height="56" rx="10" class="card"/><text x="386" y="220" text-anchor="middle" class="tb">MqttLink</text><text x="386" y="240" text-anchor="middle" class="ts">手紙にして送る</text>
+      <g class="ink" stroke-width="1.5"><path d="M288 120 L 328 110" marker-end="url(#a2)"/><path d="M288 210 L 328 222" marker-end="url(#a2)"/></g>
+      <text x="308" y="168" text-anchor="middle" class="ts">読む</text>
+    </svg>
+    <figcaption>書く側（左）と読む側（右）は、真ん中の掲示板しか知りません。だから機能を足しやすいのです。</figcaption>
+  </figure>
+</div>
+</section>
+
+<section class="band chap alt" id="gnss">
+<div class="wrap">
+  <div class="kicker">第 1 章　GNSS</div>
+  <h2>衛星は「いま何時か」を叫び続けている</h2>
+  <div class="two">
+  <div>
+    <p>GNSS（全地球航法衛星システム）の衛星がしていることは、意外なほど単純です。<strong>自分の位置と、とても正確な時刻</strong>を、ずっと電波で流しているだけです。</p>
+    <p>スマホはその電波が「何時に出発したか」と「何時に着いたか」の差から、衛星までの距離を計算します。電波は光の速さで進むので、<strong>時間の差 × 光の速さ ＝ 距離</strong>です。光は 1 マイクロ秒（100 万分の 1 秒）で約 300 m 進むので、時計がほんの少しずれるだけで、位置は大きくずれてしまいます。</p>
+    <p>距離がわかると、「衛星を中心にした球のどこかに自分がいる」ことがわかります。球が 3 つあれば 1 点に絞れるはずですが、実際には <strong>4 機</strong>が必要です。右のおもちゃで理由を確かめてみてください（平面で描いているので円になっています）。</p>
+  </div>
+  <figure class="fig">
+    <div class="seg" role="group" aria-label="衛星の数">
+      <button type="button" data-n="1" aria-pressed="false">1 機</button>
+      <button type="button" data-n="2" aria-pressed="false">2 機</button>
+      <button type="button" data-n="3" aria-pressed="true">3 機</button>
+      <button type="button" data-n="4" aria-pressed="false">時計がずれると</button>
+      <button type="button" data-n="5" aria-pressed="false">4 機目で解決</button>
+    </div>
+    <div class="toy"><svg id="tri" role="img" aria-label="衛星からの距離の円が交わる点として位置が決まる様子"></svg></div>
+    <p class="toymsg" id="trimsg" aria-live="polite"></p>
+  </figure>
+  </div>
+
+  <h3>チームは多国籍。日本の「みちびき」も頭の上にいる</h3>
+  <p>GNSS は、アメリカの GPS だけではありません。日本の<strong>みちびき（QZSS）</strong>、ヨーロッパの Galileo、中国の BeiDou、ロシアの GLONASS が、それぞれ衛星を飛ばしています。このスマホはそのほとんどを同時に受信でき、室内の窓際でも <span class="num">57</span> 機が見え、そのうち <span class="num">15〜25</span> 機を位置の計算に使っていました。みちびきは日本のほぼ真上に長くとどまるように軌道が工夫されていて、ビルの谷間でも見つけやすい衛星です。</p>
+
+  <h3>2 つの周波数で、大気のいたずらを打ち消す</h3>
+  <p>電波は、地上 100 km あたりにある電離層を通るときに少し遅れます。その遅れは周波数によって違うので、同じ衛星から <strong>L1 と L5 という 2 つの周波数</strong>を受け取って比べれば、遅れの分を計算で取り除けます。POCO X7 Pro は L5 も受信でき、実際に L5 の電波を位置の計算に使っていました。アプリの天空図で、白い輪がついている衛星がそれです。</p>
+  <p>電波の強さは <strong>C/N0</strong>（dB-Hz）で表します。だいたい 40 以上なら良好、25 を下回ると弱めです。建物の陰に入ると、棒グラフがすっと縮むのが見えるはずです。</p>
+
+  <h3>アプリでのコード</h3>
+  <p>Android では、衛星との計算は OS がすべて引き受けてくれます。アプリは「1 秒ごとに位置を教えて」「衛星の様子も教えて」と頼むだけです。</p>
+<pre><span class="c">// gnss/GnssTracker.kt（要点）</span>
+lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, <span class="k">1000L</span>, 0f, executor, locationListener)  <span class="c">// 1 秒ごとの位置</span>
+lm.registerGnssStatusCallback(executor, statusCallback)                                 <span class="c">// 衛星ごとの状態</span>
+
+<span class="c">// 届いた周波数から L1 / L5 を見分ける</span>
+<span class="k">private fun</span> bandOf(hz: Float) = <span class="k">when</span> (hz / 1e6f) {
+    <span class="k">in</span> 1550f..1615f -> Band.L1   <span class="c">// L1 / E1 / B1 / G1</span>
+    <span class="k">in</span> 1160f..1195f -> Band.L5   <span class="c">// L5 / E5a / B2a</span>
+    <span class="k">else</span> -> Band.OTHER
+}</pre>
+  <p>位置と一緒に届く <code>accuracy</code>（画面の「±1.6 m」）は、「本当の位置が、この半径の円の中に約 68% の確率で入っている」という意味です。必ずその範囲に入るという保証ではない点に注意してください。</p>
+</div>
+</section>
+
+<section class="band chap" id="vio">
+<div class="wrap">
+  <div class="kicker">第 2 章　VIO</div>
+  <h2>目と三半規管で、自分がどれだけ動いたかを知る</h2>
+  <div class="two">
+  <div>
+    <p>目を閉じて 10 歩歩いてから「いまどこにいる？」と聞かれると、だいたいはわかっても、だんだん自信がなくなります。スマホの加速度センサーとジャイロ（まとめて <strong>IMU</strong>）も同じです。加速度を 2 回積み上げて移動距離を出すので、小さな誤差が時間の 2 乗で膨らみ、数秒でかなりずれてしまいます。</p>
+    <p>そこで<strong>カメラという目</strong>を加えます。景色の中から角や模様のような目立つ点（<strong>特徴点</strong>）を見つけ、次のコマでその点がどれだけずれたかを追いかけると、自分がどう動いたかがわかります。ただしカメラだけでは、速い動きに弱く、「どれくらいの大きさの世界なのか」もわかりません。</p>
+    <p>得意なことが違う 2 つを組み合わせて互いに補うのが <strong>VIO（Visual-Inertial Odometry）</strong>です。このアプリでは Google の <strong>ARCore</strong> がその計算をすべて引き受け、1 秒間に約 60 回、位置と向きを返してくれます。</p>
+  </div>
+  <figure class="fig">
+    <div class="scroll wide">
+    <svg viewBox="0 0 520 300" role="img" aria-label="2 枚のコマで同じ特徴点を対応づけ、IMU の情報と合わせて移動を推定する">
+      <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#ff2e7e"/></marker></defs>
+      <rect x="20" y="30" width="200" height="150" rx="8" class="bgc"/>
+      <path d="M34 166 L 90 80 L 130 130 L 160 96 L 206 166z" class="sea" opacity=".45"/>
+      <rect x="300" y="30" width="200" height="150" rx="8" class="bgc"/>
+      <path d="M300 166 L 340 80 L 380 130 L 410 96 L 456 166z" class="sea" opacity=".45"/>
+      <g class="pink"><circle cx="90" cy="82" r="5"/><circle cx="130" cy="128" r="5"/><circle cx="160" cy="98" r="5"/><circle cx="60" cy="140" r="5"/>
+      <circle cx="340" cy="82" r="5"/><circle cx="380" cy="128" r="5"/><circle cx="410" cy="98" r="5"/><circle cx="310" cy="140" r="5"/></g>
+      <g class="spink" stroke-width="1.3" stroke-dasharray="4 4" opacity=".8"><path d="M95 82 L 335 82"/><path d="M135 128 L 375 128"/><path d="M165 98 L 405 98"/><path d="M65 140 L 305 140"/></g>
+      <text x="120" y="22" text-anchor="middle" class="t">時刻 t のコマ</text>
+      <text x="400" y="22" text-anchor="middle" class="t">時刻 t + 1/60 秒</text>
+      <text x="260" y="70" text-anchor="middle" class="ts">同じ点を対応づける</text>
+      <rect x="170" y="212" width="180" height="60" rx="12" class="card"/>
+      <text x="260" y="238" text-anchor="middle" class="tb">IMU</text><text x="260" y="258" text-anchor="middle" class="ts">加速度・回転の速さ（数百回/秒）</text>
+      <path d="M120 196 L 120 240 L 166 240" class="ink" stroke-width="1.4"/>
+      <path d="M400 196 L 400 240 L 354 240" class="ink" stroke-width="1.4"/>
+      <path d="M260 196 L 260 206" class="spink" stroke-width="2"/>
+      <text x="260" y="292" text-anchor="middle" class="tb" style="fill:var(--pink)">→ 位置（x, y, z）と向き</text>
+    </svg>
+    </div>
+    <figcaption>点がずれた量と方向から、カメラがどう動いたかがわかります。IMU は、コマとコマの間のすばやい動きを埋めます。</figcaption>
+  </figure>
+  </div>
+
+  <h3>「位置」と「向き」で 7 つの数字</h3>
+  <p>VIO が返す <strong>pose（姿勢）</strong>は、位置 x・y・z（メートル）と、向きを表す 4 つの数字<strong>クォータニオン</strong>でできています。向きを 4 つの数字で表すのは、ぐるっと回ったときに計算が破綻しない（ジンバルロックが起きない）からです。人間には読みにくいので、アプリでは画面表示用に yaw（左右の向き）・pitch（上下）・roll（傾き）に直しています。</p>
+  <p>座標の決まり方も覚えておくと便利です。<strong>y は真上</strong>で、重力の方向を IMU が知っているため決まります。<strong>−z はアプリを起動したときの正面</strong>です。逆に言うと、VIO は北がどちらかを知りません。「北」と「地球上の絶対位置」は GNSS の得意分野で、ここに 2 つを組み合わせる面白さがあります。</p>
+
+  <h3>アプリでのコード</h3>
+<pre><span class="c">// ar/ArRenderer.kt（画面を描くたびに呼ばれる。約 60 回/秒）</span>
+<span class="k">val</span> frame = session.update()                    <span class="c">// ARCore に最新のコマを計算してもらう</span>
+<span class="k">val</span> camera = frame.camera
+<span class="k">if</span> (camera.trackingState == TrackingState.TRACKING) {
+    <span class="k">val</span> pose = camera.displayOrientedPose         <span class="c">// 画面の向きに合わせた姿勢</span>
+    <span class="k">val</span> x = pose.tx() - originX                   <span class="c">// 原点（起動時 or リセット時）からの距離</span>
+    frame.acquirePointCloud().use { pointCloud.draw(it, mvp) }   <span class="c">// 特徴点を光る点で描く</span>
+}</pre>
+  <p>VIO には苦手な場面もあります。真っ白な壁（特徴点がない）、暗い場所、速すぎる振り回しでは追跡が途切れます。ARCore はその理由を <code>INSUFFICIENT_FEATURES</code> などで教えてくれるので、アプリは「模様のある方向に向けてください」といったヒントに変換して画面に出しています。</p>
+</div>
+</section>
+
+<section class="band chap alt" id="camera">
+<div class="wrap two">
+  <div>
+    <div class="kicker">第 3 章　カメラ画像</div>
+    <h2>写真は、VIO が見ている景色を「おすそ分け」してもらう</h2>
+    <p>Android のカメラは、基本的に 1 つのアプリしか同時に使えません。ここで ARCore がカメラを使っているので、普通のカメラ機能では写真を撮れません。そこで、ARCore が VIO のために見ているコマを <code>acquireCameraImage()</code> で 1 秒に 1 回分けてもらっています。</p>
+    <p>受け取る画像は <strong>YUV</strong> という形式です。人の目は色よりも明るさの変化に敏感なので、明るさ（Y）だけ全画素ぶん持ち、色（U と V）は 4 画素に 1 つに間引いています。RGB なら 1 画素 3 バイトのところが 1.5 バイトで済み、640×480 の 1 枚が <span class="num">460,800</span> バイトです。</p>
+    <p>これを JPEG に圧縮すると、約 <span class="num">36 KB</span> になります（実測の中央値）。元の約 13 分の 1 です。圧縮は描画とは別のスレッドで行うので、60 回/秒の VIO が止まることはありません。</p>
+    <div class="aside"><b>小さな落とし穴：</b>カメラのセンサーは横向きに取り付けられているので、届く画像も横向きです。アプリは「90° 回して見てね」という印（<code>rot: 90</code>）を付けて送り、PC はそれを見て縦に回してから表示します。</div>
+  </div>
+  <figure class="fig">
+    <div class="scroll wide">
+    <svg viewBox="0 0 480 330" role="img" aria-label="YUV の Y 面は全画素、U と V は 4 分の 1。これを JPEG に圧縮すると約 36KB">
+      <defs><pattern id="g4" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0V12" fill="none" stroke="currentColor" stroke-opacity=".25"/></pattern>
+      <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect x="20" y="40" width="192" height="144" fill="url(#g4)" stroke="currentColor"/>
+      <rect x="20" y="40" width="192" height="144" class="sea" opacity=".18"/>
+      <text x="116" y="30" text-anchor="middle" class="tb">Y（明るさ）640×480</text>
+      <rect x="236" y="40" width="96" height="72" fill="url(#g4)" stroke="currentColor"/>
+      <rect x="236" y="40" width="96" height="72" class="pink" opacity=".16"/>
+      <text x="284" y="30" text-anchor="middle" class="tb">U（色）</text>
+      <rect x="236" y="134" width="96" height="72" fill="url(#g4)" stroke="currentColor"/>
+      <rect x="236" y="134" width="96" height="72" class="sea" opacity=".3"/>
+      <text x="284" y="226" text-anchor="middle" class="tb">V（色）</text>
+      <text x="284" y="244" text-anchor="middle" class="ts">どちらも 320×240</text>
+      <path d="M340 124 L 380 124" class="ink" stroke-width="1.6" marker-end="url(#a4)"/>
+      <rect x="386" y="84" width="70" height="80" rx="6" class="card" stroke-width="1.5"/>
+      <text x="421" y="122" text-anchor="middle" class="tb">JPEG</text>
+      <text x="421" y="142" text-anchor="middle" class="ts">約 36 KB</text>
+      <rect x="20" y="270" width="436" height="16" rx="4" class="sea" opacity=".3"/>
+      <rect x="20" y="270" width="34" height="16" rx="4" class="pink"/>
+      <text x="20" y="306" class="ts">YUV 460,800 バイト（帯全体）に対して、JPEG はピンクの部分だけ</text>
+    </svg>
+    </div>
+    <figcaption>色の情報は少しくらい間引いても、人の目には違いがほとんどわかりません。</figcaption>
+  </figure>
+</div>
+</section>
+
+<section class="band chap" id="screen">
+<div class="wrap two">
+  <div>
+    <div class="kicker">第 4 章　画面</div>
+    <h2>2 人の画家が、同じキャンバスに重ねて描いている</h2>
+    <p>アプリの画面は 2 層でできています。下の層では <strong>OpenGL</strong> がカメラ映像と特徴点を 1 秒に 60 回描き、上の層では <strong>Jetpack Compose</strong> が数字・グラフ・ボタンを描いています。</p>
+    <p>OpenGL は GPU に直接絵を描かせる仕組みで、専用の <strong>GL スレッド</strong>で動きます。カメラ映像は GPU 上の画像として受け取れるので、CPU にコピーせずにそのまま画面に貼れます。HUD の文字を読みやすくするため、映像をほんの少し暗く青寄りにする処理も GPU 側のプログラム（シェーダー）で行っています。</p>
+<pre><span class="c">// ar/BackgroundRenderer.kt のシェーダー（GPU で 1 画素ずつ実行される）</span>
+vec3 c = texture2D(u_Texture, v_TexCoord).rgb;
+c = c * <span class="k">0.82</span> + vec3(0.0, 0.01, 0.03);   <span class="c">// 少し暗く、少し青く</span></pre>
+    <p>Android には「画面の部品はメインスレッド以外から触ってはいけない」という決まりがあります。そこで GL スレッドは画面を直接書き換えず、<strong>掲示板（StateFlow）</strong>に結果を書くだけにしています。Compose は掲示板を見張っていて、値が変わったところだけを描き直します。</p>
+<pre><span class="c">// data/Telemetry.kt — アプリ全体の掲示板</span>
+<span class="k">object</span> Telemetry {
+    <span class="k">val</span> gnss   = MutableStateFlow(GnssState())
+    <span class="k">val</span> vio    = MutableStateFlow(VioState())
+    <span class="k">val</span> camera = MutableStateFlow(CameraState())
+}
+<span class="c">// ui/MainScreen.kt — 見張って描く</span>
+<span class="k">val</span> vio <span class="k">by</span> Telemetry.vio.collectAsState()</pre>
+  </div>
+  <figure class="fig">
+    <div class="scroll wide">
+    <svg viewBox="0 0 470 400" role="img" aria-label="GL スレッド、メインスレッド、送信用スレッドが掲示板を通じてやりとりする">
+      <defs><marker id="a5" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g class="ts"></g>
+      <rect x="20" y="30" width="430" height="80" rx="12" class="bgc"/>
+      <text x="36" y="56" class="tb">GL スレッド</text><text x="36" y="76" class="ts">約 60 回/秒</text>
+      <g class="sea"><rect x="150" y="48" width="44" height="44" rx="6"/><rect x="204" y="48" width="44" height="44" rx="6"/><rect x="258" y="48" width="44" height="44" rx="6"/><rect x="312" y="48" width="44" height="44" rx="6"/><rect x="366" y="48" width="44" height="44" rx="6"/></g>
+      <text x="280" y="124" text-anchor="middle" class="ts">映像を描く → 姿勢を計算 → 掲示板に書く</text>
+      <rect x="150" y="150" width="300" height="58" rx="12" class="pink" opacity=".14"/>
+      <rect x="150" y="150" width="300" height="58" rx="12" class="spink" stroke-width="2"/>
+      <text x="300" y="176" text-anchor="middle" class="tb">掲示板 Telemetry（StateFlow）</text>
+      <text x="300" y="196" text-anchor="middle" class="ts">最新の値だけを持つ</text>
+      <path d="M280 96 L 280 146" class="ink" stroke-width="1.5" marker-end="url(#a5)"/>
+      <rect x="20" y="246" width="210" height="130" rx="12" class="bgc"/>
+      <text x="36" y="272" class="tb">メインスレッド</text><text x="36" y="292" class="ts">Compose が UI を描く</text>
+      <text x="36" y="320" class="ts">値が変わった部品だけ</text><text x="36" y="338" class="ts">描き直す</text>
+      <rect x="250" y="246" width="200" height="130" rx="12" class="bgc"/>
+      <text x="266" y="272" class="tb">IO スレッド</text><text x="266" y="292" class="ts">MqttLink が送信</text>
+      <text x="266" y="320" class="ts">GNSS 1 秒・VIO 0.1 秒</text><text x="266" y="338" class="ts">ごとに読み出す</text>
+      <path d="M220 212 L 160 244" class="ink" stroke-width="1.5" marker-end="url(#a5)"/>
+      <path d="M380 212 L 380 244" class="ink" stroke-width="1.5" marker-end="url(#a5)"/>
+    </svg>
+    </div>
+    <figcaption>書く人と読む人は別々のスレッドで、それぞれのペースで動きます。掲示板がそのペースの違いを吸収します。</figcaption>
+  </figure>
+</div>
+</section>
+
+<section class="band chap alt" id="mqtt">
+<div class="wrap">
+  <div class="kicker">第 5 章　MQTT</div>
+  <h2>宛先は書かない。「話題」を書いて掲示板に貼る</h2>
+  <div class="two">
+  <div>
+    <p>集めたデータを PC に送るのには <strong>MQTT</strong> という通信の約束事を使っています。普通の手紙と違うのは、<strong>相手の住所を書かない</strong>ことです。代わりに <code>gnssvio/poco-x7pro/gnss</code> のような<strong>トピック</strong>（話題）を書いて、<strong>Broker</strong>（中継役）に預けます。</p>
+    <p>受け取る側は、Broker に「この話題を購読します」と伝えておくだけです。PC は <code>gnssvio/+/#</code> を購読しています。<code>+</code> は 1 階層ぶんの何でも、<code>#</code> はそれ以下すべてを意味するので、何台スマホが増えても PC 側の設定はそのままで済みます。</p>
+    <p>STEP 2 では自宅 PC の中の Mosquitto が、STEP 3 では AWS IoT Core が Broker の役をしています。<strong>アプリから見ると、Broker の住所が変わっただけ</strong>です。</p>
+  </div>
+  <figure class="fig">
+    <div class="scroll wide">
+    <svg viewBox="0 0 500 280" role="img" aria-label="スマホがトピック付きで Broker に送り、購読している PC に配られる">
+      <defs><marker id="a6" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect x="20" y="96" width="100" height="70" rx="12" class="card"/><text x="70" y="126" text-anchor="middle" class="tb">スマホ</text><text x="70" y="146" text-anchor="middle" class="ts">Publisher</text>
+      <rect x="196" y="76" width="110" height="110" rx="55" class="pink" opacity=".14"/><rect x="196" y="76" width="110" height="110" rx="55" class="spink" stroke-width="2"/>
+      <text x="251" y="128" text-anchor="middle" class="tb">Broker</text><text x="251" y="148" text-anchor="middle" class="ts">話題で仕分け</text>
+      <rect x="380" y="40" width="100" height="70" rx="12" class="card"/><text x="430" y="70" text-anchor="middle" class="tb">PC</text><text x="430" y="90" text-anchor="middle" class="ts">gnssvio/+/#</text>
+      <rect x="380" y="164" width="100" height="70" rx="12" class="card" stroke-dasharray="5 4"/><text x="430" y="194" text-anchor="middle" class="tb">別の PC</text><text x="430" y="214" text-anchor="middle" class="ts">足すのも自由</text>
+      <path d="M122 124 L 192 124" class="ink" stroke-width="1.6" marker-end="url(#a6)"/>
+      <path d="M306 112 L 376 84" class="ink" stroke-width="1.6" marker-end="url(#a6)"/>
+      <path d="M306 150 L 376 190" class="ink" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#a6)"/>
+      <text x="156" y="112" text-anchor="middle" class="ts">publish</text>
+      <text x="350" y="78" text-anchor="middle" class="ts">配達</text>
+      <text x="251" y="232" text-anchor="middle" class="ts">gnssvio/poco-x7pro/gnss・vio・image・status</text>
+    </svg>
+    </div>
+    <figcaption>送る側は、誰が読んでいるかを知りません。読む人を足しても、アプリは変えなくて済みます。</figcaption>
+  </figure>
+  </div>
+
+  <h3>「貼りっぱなし」と「遺言」</h3>
+  <p>MQTT には、IoT ならではの気の利いた機能があります。<strong>retain</strong> を付けた手紙は、Broker の掲示板に貼りっぱなしになり、あとから購読を始めた人にも最新の 1 通が届きます。アプリはこれを使って「いまオンラインかどうか」を伝えています。</p>
+  <p>もう 1 つは <strong>LWT（Last Will and Testament ＝ 遺言）</strong>です。接続するときに「もし私が黙って消えたら、これを貼っておいて」という手紙を Broker に預けておきます。電池切れやトンネルで通信が切れても、Broker が代わりに「オフラインになりました」と知らせてくれます。</p>
+<pre><span class="c">// net/MqttLink.kt（接続するときに遺言を預ける）</span>
+setWill(topic(cfg, <span class="k">"status"</span>), Payloads.status(device, online = <span class="k">false</span>, ...), qos = 1, retained = <span class="k">true</span>)
+c.connect(opts)
+c.publish(topic(cfg, <span class="k">"status"</span>), Payloads.status(device, online = <span class="k">true</span>, ...), 1, <span class="k">true</span>)</pre>
+
+  <h3>手紙の中身と、通信量の見積もり</h3>
+  <p>中身は人が読める JSON です。たとえば VIO の手紙は、約 400 バイトでこんな形をしています。</p>
+<pre>{ "type": "vio", "device": "poco-x7pro", "seq": 120, "t": 1796449000100,
+  "tracking": "TRACKING", "pos": [-0.52, 0.02, -0.47],
+  "quat": [0.01, 0.70, 0.02, 0.71], "ypr": [118.0, -90.0, -34.0], "fps": 59.0 }</pre>
+  <p>写真は、文字だけの JSON に入れるために <strong>base64</strong> という形で文字に変換します。そのとき約 4/3 倍にふくらむので、36 KB の JPEG は約 48 KB の手紙になります。送る頻度や写真の大きさを変えると、通信量がどう変わるかを試してみてください。初期値は今のアプリの設定です。</p>
+
+  <div class="calc fig">
+    <div>
+      <div class="ctl"><label for="hz">VIO の送信回数 <output id="hzo"></output></label><input id="hz" type="range" min="1" max="30" step="1" value="10"></div>
+      <div class="ctl"><label for="iv">写真の間隔 <output id="ivo"></output></label><input id="iv" type="range" min="0.5" max="10" step="0.5" value="1"></div>
+      <div class="ctl"><label for="kb">JPEG 1 枚の大きさ <output id="kbo"></output></label><input id="kb" type="range" min="8" max="80" step="1" value="36"></div>
+      <div class="bar" id="bar" aria-hidden="true"></div>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="res" aria-live="polite">
+      <div><b id="kbps"></b><span>通信の速さ（アプリの LINK タブの表示と同じ単位）</span></div>
+      <div><b id="mbh"></b><span>1 時間あたりのモバイルデータ量</span></div>
+      <div><b id="units"></b><span>AWS IoT Core の課金単位 / 時（5 KB ごとに 1 件。送信と配達の両方で数える）</span></div>
+    </div>
+  </div>
+  <p class="note">GNSS の手紙は約 5.9 KB（約 70 本の電波の情報を含む）、VIO は約 0.42 KB で計算しています。どちらも実測の中央値です。</p>
+</div>
+</section>
+
+<section class="band chap" id="aws">
+<div class="wrap two">
+  <div>
+    <div class="kicker">第 6 章　AWS IoT Core</div>
+    <h2>インターネットに出るなら、身分証と封筒が要る</h2>
+    <p>自宅の Wi-Fi の中なら、手紙を裸のまま送っても困りませんでした。でも docomo の回線からインターネットを通るとなると、2 つの心配が出てきます。<strong>途中で読まれないか</strong>と、<strong>なりすましが送ってこないか</strong>です。</p>
+    <p>1 つめは <strong>TLS</strong> で手紙を暗号化した封筒に入れて解決します。2 つめは <strong>X.509 クライアント証明書</strong>という身分証で解決します。証明書は AWS が発行し、対になる<strong>秘密鍵</strong>はスマホと PC の中にしかありません。接続のたびに、お互いが相手の身分証を確かめます。スマホの側は、Amazon のルート証明書を使って「本物の AWS だ」と確かめています。</p>
+    <p>さらに、身分証ごとに<strong>できることを最小限に絞って</strong>います。スマホの証明書は自分のトピックに送ることしかできず、PC の証明書は読むことしかできません。万一スマホを落としても、その鍵で他のデータを盗み読むことはできません。</p>
+<pre><span class="c">// net/AwsTls.kt（要点）同梱した鍵と証明書から TLS の設定を組み立てる</span>
+<span class="k">val</span> key  = KeyFactory.getInstance(<span class="k">"RSA"</span>).generatePrivate(PKCS8EncodedKeySpec(keyBytes))
+keyStore.setKeyEntry(<span class="k">"device"</span>, key, pw, arrayOf(cert))      <span class="c">// 自分の身分証</span>
+trustStore.setCertificateEntry(<span class="k">"amazon-root-ca-1"</span>, ca)       <span class="c">// 相手を確かめる物差し</span>
+ssl.init(kmf.keyManagers, tmf.trustManagers, <span class="k">null</span>)</pre>
+    <div class="aside"><b>正直なメモ：</b>今回は手軽さを優先して、鍵をアプリに同梱しています。製品にするなら、端末ごとに初回起動時に鍵を作り、証明書を発行してもらう仕組み（フリートプロビジョニングなど）が必要です。</div>
+  </div>
+  <figure class="fig">
+    <div class="scroll wide">
+    <svg viewBox="0 0 460 380" role="img" aria-label="スマホと AWS が互いの証明書を確かめ、権限の範囲内でだけ送受信できる">
+      <defs><marker id="a7" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <rect x="20" y="40" width="130" height="120" rx="14" class="card"/>
+      <text x="85" y="66" text-anchor="middle" class="tb">スマホ</text>
+      <rect x="40" y="80" width="90" height="56" rx="6" class="bgc"/>
+      <circle cx="60" cy="102" r="10" class="sea"/><rect x="76" y="94" width="44" height="5" class="fillink" opacity=".5"/><rect x="76" y="106" width="34" height="5" class="fillink" opacity=".3"/>
+      <text x="85" y="152" text-anchor="middle" class="ts">証明書＋秘密鍵</text>
+      <rect x="310" y="40" width="130" height="120" rx="14" class="card"/>
+      <text x="375" y="66" text-anchor="middle" class="tb">AWS IoT Core</text>
+      <rect x="330" y="80" width="90" height="56" rx="6" class="bgc"/>
+      <circle cx="350" cy="102" r="10" class="pink"/><rect x="366" y="94" width="44" height="5" class="fillink" opacity=".5"/><rect x="366" y="106" width="34" height="5" class="fillink" opacity=".3"/>
+      <text x="375" y="152" text-anchor="middle" class="ts">サーバー証明書</text>
+      <path d="M154 84 L 306 84" class="ink" stroke-width="1.5" marker-end="url(#a7)" marker-start="url(#a7)"/>
+      <text x="230" y="74" text-anchor="middle" class="ts">お互いの身分証を確認</text>
+      <path d="M154 124 L 306 124" class="spink" stroke-width="3"/>
+      <text x="230" y="114" text-anchor="middle" class="ts">TLS の封筒（:8883）</text>
+      <text x="20" y="206" class="tb">IoT ポリシー（できることの一覧）</text>
+      <rect x="20" y="220" width="420" height="140" rx="12" class="bgc"/>
+      <text x="36" y="248" class="t">スマホの証明書</text><text x="200" y="248" class="t">gnssvio/poco-x7pro/* に送るだけ</text>
+      <text x="36" y="278" class="t">PC の証明書</text><text x="200" y="278" class="t">gnssvio/* を読むだけ</text>
+      <text x="36" y="308" class="t">接続名</text><text x="200" y="308" class="t">証明書ごとに 1 つに固定</text>
+      <text x="36" y="338" class="ts">それ以外の操作をすると、AWS がすぐに接続を切る</text>
+    </svg>
+    </div>
+    <figcaption>暗号化（封筒）と本人確認（身分証）と権限（できることの一覧）の 3 つを、別々の仕組みで守っています。</figcaption>
+  </figure>
+</div>
+</section>
+
+<section class="band chap alt" id="cases">
+<div class="wrap">
+  <div class="kicker">第 7 章　事件簿</div>
+  <h2>動かなかった理由は、だいたい 1 行に隠れていた</h2>
+  <p>開発中に実際につまずいたことを集めました。どれも、原因がわかれば 1 行で直る話です。この「わかるまで」の過程にこそ、学びがあります。</p>
+  <div class="cases">
+    <div class="case"><h3>許可したのに「unauthorized」</h3><p>USB デバッグを許可したはずなのに、PC がスマホを認めてくれません。許可を求めるダイアログは、画面ロック中には表示されず、見逃すと何度も出てきます。</p><p class="lesson">学び：認証は「相手側の画面」で起きている。</p></div>
+    <div class="case"><h3>インストールが勝手にキャンセル</h3><p><code>INSTALL_FAILED_USER_RESTRICTED</code>。Xiaomi の端末は、PC からアプリを入れるたびに確認ダイアログを出し、放っておくと自動で拒否します。</p><p class="lesson">学び：エラー文の「USER」は、本当に人を待っていることがある。</p></div>
+    <div class="case"><h3>ビルド道具が起動しない</h3><p>Gradle が「ループバック接続を確立できない」と止まりました。原因は、一時フォルダのパスが <code>ABCDEF~1</code> という短縮形だったことです。一時フォルダを普通のパスに変えたら動きました。</p><p class="lesson">学び：ネットワークのエラーに見えて、ファイルのパスが原因のこともある。</p></div>
+    <div class="case"><h3>コメントが閉じない</h3><p>説明文に <code>gnssvio/&lt;device&gt;/*</code> と書いたら、Kotlin がコンパイルエラーに。<code>/*</code> がコメントの始まりと解釈され、コメントが入れ子になっていました。</p><p class="lesson">学び：文章の中の記号も、プログラムからは文法に見える。</p></div>
+    <div class="case"><h3>Wi-Fi はオンなのに届かない</h3><p>モバイル回線をオフにしても、PC に届きません。調べると、Wi-Fi はオンでも、どのネットワークにもつながっていませんでした。</p><p class="lesson">学び：「スイッチが入っている」と「つながっている」は別。</p></div>
+    <div class="case"><h3>自分を呼び続けるスクリプト</h3><p>AWS の構築スクリプトが、何も表示せずに止まりました。補助関数の名前を <code>Aws</code> にしたところ、PowerShell は大文字と小文字を区別しないので、<code>aws</code> コマンドのつもりで自分自身を呼び続けていました。</p><p class="lesson">学び：名前がかぶると、呼んだつもりの相手が別人になる。</p></div>
+    <div class="case"><h3>返事を待たずに話しかけた</h3><p>AWS につないだ直後に、一度だけ切断されます。接続の返事（CONNACK）が届く前に手紙を送り始めると、AWS IoT Core は接続を切ります。返事を待つように直しました。</p><p class="lesson">学び：プロトコルの「順番」も仕様のうち。</p></div>
+    <div class="case"><h3>data/ がソースを隠した</h3><p>受信データのフォルダ <code>data/</code> を Git の対象外にしたら、アプリの <code>…/data/Telemetry.kt</code> まで対象外になっていました。<code>/data/</code> と書いて、ルート直下だけに限定しました。</p><p class="lesson">学び：除外ルールは、思ったより広く効く。</p></div>
+  </div>
+</div>
+</section>
+
+<section class="band chap" id="map">
+<div class="wrap">
+  <div class="kicker">ファイルの地図</div>
+  <h2>どのファイルが何をしているか</h2>
+  <p>Android アプリのソースは <code>android/app/src/main/java/jp/poc/gnssvio/</code> の下にあります。この解説の章と対応させておきます。</p>
+  <table class="stack">
+    <thead><tr><th>ファイル</th><th>役割</th><th>関係する章</th></tr></thead>
+    <tbody>
+      <tr><td><code>MainActivity.kt</code></td><td>アプリの入口。権限の確認、ARCore の準備、起動と停止の管理</td><td>はじめに</td></tr>
+      <tr><td><code>data/Telemetry.kt</code></td><td>掲示板（StateFlow）と、そこに貼るデータの形</td><td>はじめに・第 4 章</td></tr>
+      <tr><td><code>gnss/GnssTracker.kt</code></td><td>位置と衛星の状態を OS から受け取る</td><td>第 1 章</td></tr>
+      <tr><td><code>ar/ArRenderer.kt</code></td><td>ARCore を毎コマ更新し、VIO の姿勢と写真を取り出す</td><td>第 2・3 章</td></tr>
+      <tr><td><code>ar/BackgroundRenderer.kt</code></td><td>カメラ映像を GPU で描くシェーダー</td><td>第 4 章</td></tr>
+      <tr><td><code>ar/PointCloudRenderer.kt</code></td><td>特徴点を光る点として描く</td><td>第 2 章</td></tr>
+      <tr><td><code>util/YuvJpeg.kt</code></td><td>YUV を NV21 に並べ替え、JPEG に圧縮する</td><td>第 3 章</td></tr>
+      <tr><td><code>net/MqttLink.kt</code></td><td>接続の管理（再接続・遺言）と、種類ごとの送信ループ</td><td>第 5 章</td></tr>
+      <tr><td><code>net/Payloads.kt</code></td><td>送る JSON の組み立て</td><td>第 5 章</td></tr>
+      <tr><td><code>net/AwsTls.kt</code></td><td>証明書と秘密鍵から TLS の設定を作る。443 番用の ALPN も</td><td>第 6 章</td></tr>
+      <tr><td><code>ui/MainScreen.kt</code> ほか</td><td>Compose の画面。天空図・軌跡・ゲージ・LINK タブ</td><td>第 4 章</td></tr>
+    </tbody>
+  </table>
+  <p class="note">PC 側は <code>subscriber/</code>（受信・保存・ダッシュボード）、AWS の構築は <code>infra/aws/</code>、手順書は <code>docs/SETUP.md</code>、データの形式は <code>docs/MQTT.md</code> にあります。</p>
+</div>
+</section>
+
+<section class="band chap alt" id="next">
+<div class="wrap two">
+  <div>
+    <div class="kicker">次の一歩</div>
+    <h2>ここから先は、2 つの「位置」を見比べる遊び</h2>
+    <p>このアプリは、性格の違う 2 つの位置を同時に記録しています。GNSS は<strong>地球上の絶対位置</strong>を知っているけれど、数メートル単位でふらつきます。VIO は<strong>センチ単位でなめらか</strong>だけれど、北を知らず、歩くほどに少しずつずれていきます。</p>
+    <p>屋外を一周して戻ってきたデータを重ねてみると、それぞれの癖がはっきり見えるはずです。そこから先には、こんな題材が待っています。</p>
+  </div>
+  <div>
+    <h3>VIO の向きを GNSS の北に合わせる</h3>
+    <p>まっすぐ歩いた区間の GNSS の進行方向を使えば、VIO の座標を地図の向きに回せます。</p>
+    <h3>衛星の「生の測定値」を見る</h3>
+    <p>Android の <code>GnssMeasurement</code> を使うと、OS が計算する前の距離のデータが手に入ります。測位の計算を自分で試せます。</p>
+    <h3>送る量を賢く減らす</h3>
+    <p>通信量の大半は写真です。動いていないときは写真を送らない、などの工夫で、データ量と料金を大きく減らせます。</p>
+  </div>
+</div>
+<div class="wrap"><p class="foot">この解説は、GNSS×VIO データ収集・遠隔通信システム（PoC）のソースコードと 2026 年 12 月の動作確認の結果をもとに書きました。</p></div>
+</section>
+
+<script>
+{
+  /* 三辺測量のおもちゃ */
+  const svg = document.getElementById('tri'), msg = document.getElementById('trimsg');
+  const btns = [...document.querySelectorAll('.seg button[data-n]')];
+  const texts = {
+    1: '1 機だけだと「この円のどこか」までしかわかりません。',
+    2: '2 機だと、円が交わる 2 点のどちらかまで絞れます。',
+    3: '3 機の円が 1 点で交わり、位置が決まりました（平面の場合）。',
+    4: 'スマホの時計が 1 マイクロ秒ずれると、すべての距離が約 300 m ずつ長く見積もられ、円が 1 点で交わらなくなります。',
+    5: '時計のずれも「わからない数」として一緒に解くと、すべての円が 1 点で交わります。立体の位置 3 つと時計のずれ 1 つで、未知数は 4 つ。だから 4 機が必要です。'
+  };
+  let n = 3;
+  const inter = (a, b) => {
+    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d > a.r + b.r || d < Math.abs(a.r - b.r)) return [];
+    const l = (a.r ** 2 - b.r ** 2 + d ** 2) / (2 * d), h = Math.sqrt(Math.max(0, a.r ** 2 - l ** 2));
+    const mx = a.x + l * dx / d, my = a.y + l * dy / d;
+    return [{ x: mx + h * dy / d, y: my - h * dx / d }, { x: mx - h * dy / d, y: my + h * dx / d }];
+  };
+  const draw = () => {
+    const W = svg.clientWidth, H = svg.clientHeight;
+    if (!W || !H) return;
+    const P = { x: W * 0.52, y: H * 0.66 };
+    const S = [{ x: W * 0.12, y: H * 0.14 }, { x: W * 0.9, y: H * 0.2 }, { x: W * 0.36, y: H * 0.06 }, { x: W * 0.72, y: H * 0.04 }];
+    const err = n === 4 ? Math.min(W, H) * 0.07 : 0;
+    const use = n === 5 ? 4 : Math.min(n, 3);
+    const C = S.slice(0, use).map(s => ({ ...s, r: Math.hypot(s.x - P.x, s.y - P.y) + err }));
+    let h = '';
+    C.forEach((c, i) => {
+      h += `<circle cx="${c.x}" cy="${c.y}" r="${c.r}" fill="none" stroke="${i === 3 ? 'var(--pink)' : 'var(--sea)'}" stroke-width="2" opacity=".85"/>`;
+    });
+    S.slice(0, use).forEach((s, i) => {
+      h += `<g transform="translate(${s.x},${s.y})"><rect x="-8" y="-6" width="16" height="12" rx="2" fill="currentColor"/><rect x="-24" y="-3" width="13" height="6" fill="var(--sea)"/><rect x="11" y="-3" width="13" height="6" fill="var(--sea)"/></g>`;
+      h += `<text x="${s.x}" y="${s.y + 24}" text-anchor="middle" class="ts">衛星 ${i + 1}</text>`;
+    });
+    if (n === 2) {
+      inter(C[0], C[1]).forEach(p => { h += `<circle cx="${p.x}" cy="${p.y}" r="7" fill="var(--pink)"/>`; });
+    }
+    if (n === 3 || n === 5) {
+      h += `<circle cx="${P.x}" cy="${P.y}" r="9" fill="var(--pink)"/><text x="${P.x + 14}" y="${P.y + 5}" class="tb">ここ！</text>`;
+    }
+    if (n === 4) {
+      const pts = [inter(C[0], C[1]), inter(C[1], C[2]), inter(C[0], C[2])].map(a => a.sort((p, q) => Math.hypot(p.x - P.x, p.y - P.y) - Math.hypot(q.x - P.x, q.y - P.y))[0]).filter(Boolean);
+      if (pts.length === 3) h += `<polygon points="${pts.map(p => p.x + ',' + p.y).join(' ')}" fill="var(--pink)" opacity=".35" stroke="var(--pink)"/>`;
+      h += `<text x="${P.x}" y="${P.y + 48}" text-anchor="middle" class="ts">1 点に決まらない</text>`;
+    }
+    if (n === 1) h += `<text x="${W / 2}" y="${H - 12}" text-anchor="middle" class="ts">円周上のどこか</text>`;
+    svg.innerHTML = h;
+    msg.textContent = texts[n];
+  };
+  btns.forEach(b => b.addEventListener('click', () => {
+    n = +b.dataset.n;
+    btns.forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    draw();
+  }));
+  const triObs = new ResizeObserver(draw);
+  triObs.observe(svg);
+
+  /* 通信量の計算機 */
+  const $ = id => document.getElementById(id);
+  const GNSS = 5900, VIO = 420, UNIT = 5 * 1024;
+  const parts = [['GNSS', 'var(--sea)'], ['VIO', 'currentColor'], ['写真', 'var(--pink)']];
+  const calc = () => {
+    const hz = +$('hz').value, iv = +$('iv').value, kb = +$('kb').value;
+    const img = Math.ceil(kb * 1024 * 4 / 3) + 200;
+    const per = [GNSS, VIO * hz, img / iv];
+    const tot = per.reduce((a, b) => a + b, 0);
+    $('hzo').textContent = hz + ' 回/秒';
+    $('ivo').textContent = iv.toFixed(1) + ' 秒に 1 枚';
+    $('kbo').textContent = kb + ' KB';
+    $('kbps').textContent = Math.round(tot * 8 / 1000) + ' kbps';
+    $('mbh').textContent = Math.round(tot * 3600 / 1e6) + ' MB';
+    const units = 2 * 3600 * (Math.ceil(GNSS / UNIT) + hz * Math.ceil(VIO / UNIT) + Math.ceil(img / UNIT) / iv);
+    $('units').textContent = '約 ' + (units / 10000).toFixed(1) + ' 万件';
+    $('bar').innerHTML = per.map((v, i) => `<i style="width:${(v / tot * 100).toFixed(1)}%;background:${parts[i][1]};${i === 1 ? 'opacity:.55' : ''}"></i>`).join('');
+    $('legend').innerHTML = per.map((v, i) => `<span><i style="background:${parts[i][1]};${i === 1 ? 'opacity:.55' : ''}"></i>${parts[i][0]} ${Math.round(v / tot * 100)}%</span>`).join('');
+  };
+  ['hz', 'iv', 'kb'].forEach(id => $(id).addEventListener('input', calc));
+  calc();
+}
+</script>
+</body>
+</html>

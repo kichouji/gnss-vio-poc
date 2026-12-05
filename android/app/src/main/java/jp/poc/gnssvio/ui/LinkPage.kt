@@ -110,7 +110,7 @@ fun LinkPage(cfg: LinkConfig, link: LinkState, aws: AwsInfo?, now: Long, onApply
     Spacer(Modifier.height(8.dp))
     if (mode == LinkMode.LAN) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Field("Host", host, { host = it.trim() }, Modifier.weight(1f), KeyboardType.Uri)
+            Field("Host", host, { host = it.trim() }, Modifier.weight(1f), KeyboardType.Uri, placeholder = "PC の IP アドレス")
             Field("Port", port, { port = it.filter(Char::isDigit).take(5) }, Modifier.width(84.dp), KeyboardType.Number)
         }
         Spacer(Modifier.height(8.dp))
@@ -131,15 +131,25 @@ fun LinkPage(cfg: LinkConfig, link: LinkState, aws: AwsInfo?, now: Long, onApply
     }
     Spacer(Modifier.height(12.dp))
     val newCfg = LinkConfig(mode, host, port.toIntOrNull() ?: 1883, device.ifBlank { "poco-x7pro" }, awsPort, cfg.enabled)
+    val missingHost = mode == LinkMode.LAN && host.isBlank()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (cfg.enabled && newCfg != cfg) {
+        if (cfg.enabled && newCfg != cfg && !missingHost) {
             ActionButton("設定を反映", listOf(Palette.Amber, Palette.Rose), Modifier.weight(1f)) { onApply(newCfg) }
         }
+        val canStart = cfg.enabled || !missingHost
         ActionButton(
             if (cfg.enabled) "送信を停止" else "送信を開始",
-            if (cfg.enabled) listOf(Color(0xFF3A4560), Color(0xFF283048)) else listOf(Palette.Violet, Palette.Cyan),
+            when {
+                cfg.enabled -> listOf(Color(0xFF3A4560), Color(0xFF283048))
+                canStart -> listOf(Palette.Violet, Palette.Cyan)
+                else -> listOf(Color(0xFF2A3040), Color(0xFF2A3040))
+            },
             Modifier.weight(1f),
-        ) { onApply(newCfg.copy(enabled = !cfg.enabled)) }
+        ) { if (canStart) onApply(newCfg.copy(enabled = !cfg.enabled)) }
+    }
+    if (missingHost && !cfg.enabled) {
+        Spacer(Modifier.height(6.dp))
+        Text("Host に PC の IP アドレスを入力してください", color = Palette.Amber, fontSize = 11.sp)
     }
     Spacer(Modifier.height(12.dp))
     Caption("Topics")
@@ -185,7 +195,7 @@ private fun StatusOrb(color: Color, live: Boolean) {
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier, type: KeyboardType) {
+private fun Field(label: String, value: String, onChange: (String) -> Unit, modifier: Modifier, type: KeyboardType, placeholder: String = "") {
     Column(
         modifier.clip(RoundedCornerShape(14.dp)).background(Color(0x14FFFFFF))
             .padding(horizontal = 12.dp, vertical = 8.dp)
@@ -197,6 +207,12 @@ private fun Field(label: String, value: String, onChange: (String) -> Unit, modi
             cursorBrush = SolidColor(Palette.Cyan),
             keyboardOptions = KeyboardOptions(keyboardType = type),
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            decorationBox = { inner ->
+                if (value.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(placeholder, color = Palette.TextFaint, fontSize = 15.sp, fontFamily = Palette.Mono)
+                }
+                inner()
+            },
         )
     }
 }
