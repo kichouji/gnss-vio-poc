@@ -216,6 +216,7 @@ class ArRenderer(private val activity: Activity) : GLSurfaceView.Renderer {
                 jpegBytes = jpeg.size,
                 lastCaptureMillis = System.currentTimeMillis(),
                 intervalMs = captureIntervalMs,
+                jpeg = jpeg,
             )
         }
     }

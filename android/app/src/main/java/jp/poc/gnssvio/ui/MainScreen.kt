@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -51,6 +52,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import jp.poc.gnssvio.data.Band
 import jp.poc.gnssvio.data.CameraState
 import jp.poc.gnssvio.data.GnssState
+import jp.poc.gnssvio.data.LinkConfig
+import jp.poc.gnssvio.data.LinkState
+import jp.poc.gnssvio.data.LinkStatus
 import jp.poc.gnssvio.data.Telemetry
 import jp.poc.gnssvio.data.VioState
 import kotlinx.coroutines.delay
@@ -62,10 +66,12 @@ import java.util.Locale
 private fun f(fmt: String, vararg a: Any?) = String.format(Locale.US, fmt, *a)
 
 @Composable
-fun MainScreen(glView: GLSurfaceView, arError: String?, onResetOrigin: () -> Unit) {
+fun MainScreen(glView: GLSurfaceView, arError: String?, onResetOrigin: () -> Unit, onLinkConfig: (LinkConfig) -> Unit) {
     val gnss by Telemetry.gnss.collectAsState()
     val vio by Telemetry.vio.collectAsState()
     val cam by Telemetry.camera.collectAsState()
+    val link by Telemetry.link.collectAsState()
+    val linkCfg by Telemetry.linkConfig.collectAsState()
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(500) } }
 
@@ -91,17 +97,17 @@ fun MainScreen(glView: GLSurfaceView, arError: String?, onResetOrigin: () -> Uni
         Reticle(reticleColor, Modifier.align(Alignment.TopCenter).padding(top = 170.dp).size(84.dp))
 
         Column(Modifier.fillMaxSize()) {
-            Header(gnss, vio, cam, gnssLive, tracking, camLive)
+            Header(gnss, vio, cam, link, gnssLive, tracking, camLive)
             if (arError != null) ErrorBanner(arError)
             if (!tracking && vio.failureReason != null) HintBanner(trackingHint(vio.failureReason))
             Spacer(Modifier.weight(1f))
-            BottomPanel(gnss, vio, cam, now, onResetOrigin)
+            BottomPanel(gnss, vio, cam, link, linkCfg, now, onResetOrigin, onLinkConfig)
         }
     }
 }
 
 @Composable
-private fun Header(gnss: GnssState, vio: VioState, cam: CameraState, gnssLive: Boolean, tracking: Boolean, camLive: Boolean) {
+private fun Header(gnss: GnssState, vio: VioState, cam: CameraState, link: LinkState, gnssLive: Boolean, tracking: Boolean, camLive: Boolean) {
     Column(Modifier.statusBarsPadding().padding(horizontal = 18.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
@@ -110,10 +116,11 @@ private fun Header(gnss: GnssState, vio: VioState, cam: CameraState, gnssLive: B
                 contentAlignment = Alignment.Center,
             ) { Text("◎", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             Spacer(Modifier.width(10.dp))
-            Column {
+            Column(Modifier.weight(1f)) {
                 Text("GNSS × VIO", color = Palette.Text, fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 0.5.sp)
-                Text("POCO X7 Pro · STEP 1 · on-device", color = Palette.TextDim, fontSize = 10.sp, letterSpacing = 0.8.sp)
+                Text("POCO X7 Pro · STEP 2 · LAN", color = Palette.TextDim, fontSize = 10.sp, letterSpacing = 0.8.sp)
             }
+            StatusPill("MQTT", linkLabel(link.status), linkColor(link.status), link.status == LinkStatus.CONNECTED)
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -145,15 +152,18 @@ private fun trackingHint(reason: String?) = when (reason) {
     else -> "端末をゆっくり左右に動かして初期化してください"
 }
 
-private val Tabs = listOf("GNSS", "VIO", "CAMERA")
-private val TabColors = listOf(Palette.Mint, Palette.Cyan, Palette.Violet)
+private val Tabs = listOf("GNSS", "VIO", "CAMERA", "LINK")
+private val TabColors = listOf(Palette.Mint, Palette.Cyan, Palette.Violet, Palette.Amber)
 
 @Composable
-private fun BottomPanel(gnss: GnssState, vio: VioState, cam: CameraState, now: Long, onResetOrigin: () -> Unit) {
+private fun BottomPanel(
+    gnss: GnssState, vio: VioState, cam: CameraState, link: LinkState, linkCfg: LinkConfig, now: Long,
+    onResetOrigin: () -> Unit, onLinkConfig: (LinkConfig) -> Unit,
+) {
     val pager = rememberPagerState { Tabs.size }
     val scope = rememberCoroutineScope()
     Column(
-        Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 10.dp)
+        Modifier.fillMaxWidth().imePadding().navigationBarsPadding().padding(horizontal = 12.dp).padding(bottom = 10.dp)
             .glass().padding(top = 10.dp)
     ) {
         // セグメントタブ
@@ -177,7 +187,7 @@ private fun BottomPanel(gnss: GnssState, vio: VioState, cam: CameraState, now: L
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(t, color = if (pager.currentPage == i) Palette.Text else Palette.TextDim,
-                            fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                            fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp, maxLines = 1)
                     }
                 }
             }
@@ -187,7 +197,8 @@ private fun BottomPanel(gnss: GnssState, vio: VioState, cam: CameraState, now: L
                 when (page) {
                     0 -> GnssPage(gnss, now)
                     1 -> VioPage(vio, onResetOrigin)
-                    else -> CameraPage(cam, now)
+                    2 -> CameraPage(cam, now)
+                    else -> LinkPage(linkCfg, link, now, onLinkConfig)
                 }
             }
         }
@@ -338,6 +349,6 @@ private fun CameraPage(c: CameraState, now: Long) {
         color = Palette.TextDim, fontSize = 11.sp, fontFamily = Palette.Mono,
     )
     Spacer(Modifier.height(4.dp))
-    Text("ARCore のカメラフレーム（CPU 画像）から一定間隔で取得し、JPEG に圧縮しています。STEP 2 ではこの JPEG を MQTT で送ります。",
+    Text("ARCore のカメラフレーム（CPU 画像）から一定間隔で取得し、JPEG に圧縮しています。LINK タブで送信を開始すると、この JPEG を MQTT で PC に送ります。",
         color = Palette.TextFaint, fontSize = 10.sp, lineHeight = 14.sp)
 }

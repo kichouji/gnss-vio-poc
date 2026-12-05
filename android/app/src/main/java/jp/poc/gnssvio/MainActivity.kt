@@ -18,6 +18,8 @@ import com.google.ar.core.Session
 import com.google.ar.core.exceptions.CameraNotAvailableException
 import jp.poc.gnssvio.ar.ArRenderer
 import jp.poc.gnssvio.gnss.GnssTracker
+import jp.poc.gnssvio.net.MqttLink
+import androidx.lifecycle.lifecycleScope
 import jp.poc.gnssvio.ui.AppTheme
 import jp.poc.gnssvio.ui.MainScreen
 import jp.poc.gnssvio.ui.PermissionScreen
@@ -27,6 +29,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var glView: GLSurfaceView
     private lateinit var renderer: ArRenderer
     private lateinit var gnss: GnssTracker
+    private lateinit var link: MqttLink
     private var session: Session? = null
     private var installRequested = false
     private var running = false
@@ -56,6 +59,8 @@ class MainActivity : ComponentActivity() {
             setWillNotDraw(false)
         }
         gnss = GnssTracker(this)
+        val version = packageManager.getPackageInfo(packageName, 0).versionName ?: "?"
+        link = MqttLink(applicationContext, lifecycleScope, version).also { it.start() }
         permissionsGranted.value = REQUIRED.all {
             ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
         }
@@ -67,6 +72,7 @@ class MainActivity : ComponentActivity() {
                         glView = glView,
                         arError = arError.value,
                         onResetOrigin = { renderer.requestResetOrigin() },
+                        onLinkConfig = { link.updateConfig(it) },
                     )
                 } else {
                     PermissionScreen(onRequest = { permissionLauncher.launch(REQUIRED) })
@@ -92,6 +98,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        link.stop()
         session?.close()
         session = null
         renderer.release()

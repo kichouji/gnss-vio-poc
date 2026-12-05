@@ -62,6 +62,29 @@ data class CameraState(
     val jpegBytes: Int = 0,
     val lastCaptureMillis: Long = 0L,
     val intervalMs: Long = 1000L,
+    /** 送信用の最新 JPEG（センサー向きのまま。表示用は bitmap を使う） */
+    val jpeg: ByteArray? = null,
+    val sensorRotationDeg: Int = 90,
+)
+
+data class LinkConfig(
+    val host: String = "",
+    val port: Int = 1883,
+    val deviceId: String = "poco-x7pro",
+    val enabled: Boolean = false,
+)
+
+enum class LinkStatus { OFF, CONNECTING, CONNECTED, ERROR }
+
+data class LinkState(
+    val status: LinkStatus = LinkStatus.OFF,
+    val sentGnss: Long = 0,
+    val sentVio: Long = 0,
+    val sentImage: Long = 0,
+    val bytesSent: Long = 0,
+    val kbps: Float = 0f,
+    val connectedSinceMillis: Long = 0,
+    val lastError: String? = null,
 )
 
 /** センサー層 → UI層 の受け渡し口（STEP 2 以降は送信層もここを購読する） */
@@ -69,4 +92,6 @@ object Telemetry {
     val gnss = MutableStateFlow(GnssState())
     val vio = MutableStateFlow(VioState())
     val camera = MutableStateFlow(CameraState())
+    val linkConfig = MutableStateFlow(LinkConfig())
+    val link = MutableStateFlow(LinkState())
 }

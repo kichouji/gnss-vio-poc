@@ -1,7 +1,8 @@
-# 開発環境 構築手順（STEP 1 完了時点）
+# 開発環境 構築手順（STEP 2 完了時点）
 
 GNSS＋VIO データ収集・遠隔通信システム（[要求定義書](../requirements.md)）の開発環境を、ゼロから再現するための手順です。
-STEP 1（Android 端末単体での動作）と、STEP 2 で使う MQTT Broker の起動までを対象とします。
+STEP 1（Android 端末単体での動作）と STEP 2（自宅 Wi-Fi 経由で PC に送信・表示・保存）を対象とします。
+MQTT のトピックとペイロードの仕様は [MQTT.md](MQTT.md) を参照してください。
 
 - 作成日: 2026-12-05
 - 担当の凡例: 👤 = 人の操作が必要（管理者権限・ライセンス同意・スマホ操作）／ 🤖 = コマンドで自動化可能
@@ -209,7 +210,9 @@ android/
          ├─ ar/BackgroundRenderer.kt           … カメラ映像描画（GLES2）
          ├─ ar/PointCloudRenderer.kt           … 特徴点描画
          ├─ util/YuvJpeg.kt                    … YUV_420_888 → NV21 → JPEG
-         └─ ui/                                … Compose UI（GNSS / VIO / CAMERA タブ）
+         ├─ net/MqttLink.kt                    … MQTT 接続・送信（Eclipse Paho mqttv3 1.2.5）
+         ├─ net/Payloads.kt                    … 送信 JSON の組み立て
+         └─ ui/                                … Compose UI（GNSS / VIO / CAMERA / LINK タブ）
 ```
 
 ### 4-2. local.properties の作成 🤖（初回のみ）
@@ -246,7 +249,67 @@ adb shell am start -n jp.poc.gnssvio/.MainActivity
 
 ---
 
-## 5. トラブルシューティング（今回実際に起きたもの）
+## 5. STEP 2：スマホ → PC への送信・表示・保存
+
+### 5-1. PC 側 Subscriber の起動 🤖
+
+Mosquitto（2-1）が起動していることを確認してから、プロジェクト直下で実行します。
+
+```powershell
+.\.venv\Scripts\python.exe subscriber\server.py
+```
+
+| オプション | 既定値 | 説明 |
+|---|---|---|
+| `--broker` / `--broker-port` | `127.0.0.1` / `1883` | 接続する MQTT Broker |
+| `--topic` | `gnssvio/+/#` | 購読するトピック |
+| `--data` | `data` | 保存先のルート（起動ごとに `data/<日時>/` を作成） |
+| `--host` / `--http-port` | `127.0.0.1` / `8080` | ダッシュボードの待受。他の PC から見る場合は `--host 0.0.0.0` |
+
+ブラウザで **http://localhost:8080/** を開きます。外部ライブラリや地図は使っていないので、インターネットに接続していなくても動きます。
+
+| 画面 | 内容 |
+|---|---|
+| ヘッダー | ダッシュボード / Broker / 端末の接続状態、受信速度、保存先 |
+| GNSS Position | 緯度経度・精度などの数値と、初回測位点からの相対軌跡（精度円付き） |
+| VIO Trajectory | 上から見た軌跡、XYZ、移動距離、特徴点数、yaw/pitch/roll ゲージ |
+| Camera | 最新画像（`rot` で回転して表示）と直近 6 枚（クリックで拡大） |
+| Sky Plot / Signals | 天空図、C/N0 棒グラフ、衛星システム別の使用数・L5 数・平均 C/N0 |
+| Timeline | 直近 3 分の H.Acc・使用衛星数・VIO 速度・受信件数 |
+| Raw Stream | 受信メッセージ一覧（種類で絞り込み、検索、一時停止）。選択すると JSON 全体と送受信の遅延を表示 |
+
+### 5-2. スマホから送信 👤
+
+1. スマホを **PC と同じ Wi-Fi**（192.168.x.x）に接続する（モバイル回線の ON/OFF は関係ない）
+2. アプリの **LINK** タブで Host（PC の LAN IP）・Port・Device ID を確認し、**「送信を開始」** を押す
+3. 状態が「送信中」になり、送信件数が増えれば OK。設定はアプリに保存され、次回起動時も引き継がれる
+
+到達確認（スマホから PC の 1883 番に届くか）:
+
+```powershell
+adb shell "nc -z -w 3 <PCのIP> 1883 && echo PORT_OPEN || echo PORT_CLOSED"
+```
+
+### 5-3. 端末なしでの確認 🤖
+
+疑似 Publisher（Android と同じ形式のデータを送る）で PC 側だけを確認できます。
+
+```powershell
+.\.venv\Scripts\python.exe subscriber\tools\fake_publisher.py --seconds 60
+```
+
+### 5-4. 動作確認の結果（自宅 Wi-Fi）
+
+| 項目 | 実測 |
+|---|---|
+| 受信レート | GNSS 1.0 件/s、VIO 9.5 件/s、画像 1.0 件/s |
+| 通信量 | 約 480 kbps（大半は画像） |
+| 送信から受信までの遅延 | 中央値 約 0.6 s（端末と PC の時計のずれを含む） |
+| 保存 | `data/<日時>/` に JSONL と JPEG が保存されることを確認 |
+
+---
+
+## 6. トラブルシューティング（今回実際に起きたもの）
 
 | 症状 | 原因 | 対処 |
 |---|---|---|
@@ -255,6 +318,7 @@ adb shell am start -n jp.poc.gnssvio/.MainActivity
 | Gradle が `Unable to establish loopback connection` で起動しない | `TEMP` が 8.3 形式の短縮パス（`C:\Users\ABCDEF~1\...`）になっている環境で、JDK の内部通信に失敗する | ビルド前に `TEMP` / `TMP` を短縮名を含まないパスに変える（下記）。Android Studio からのビルドでは通常発生しない |
 | `checkDebugAarMetadata` で「compile against version 37.1 or later」 | Compose BOM 2026.12.00 が Android 37.1 を要求 | `app/build.gradle.kts` に `compileSdkMinor = 1` を指定（設定済み） |
 | スマホから 1883 に接続できない | WSL2 の NAT ／ファイアウォール／Public プロファイル | 2-2 の設定を確認。スマホと PC が同じサブネット（192.168.x.x）にいるか確認 |
+| LINK タブが「接続失敗」、`ip route get` が `Network is unreachable` | スマホが Wi-Fi に未接続（Wi-Fi はオンだがどのネットワークにもつながっていない） | 設定 → Wi-Fi で自宅のネットワークに接続する。`adb shell "ip -4 addr show wlan0"` で 192.168.x.x が付いていることを確認 |
 | VIO が `PAUSED` で「暗すぎます」等が出る | カメラが塞がれている・暗い・特徴が少ない | 明るく模様のある方向に向け、端末をゆっくり動かす |
 
 コマンドラインビルドで TEMP を回避する例:
@@ -268,8 +332,8 @@ cd android; .\gradlew.bat installDebug
 
 ---
 
-## 6. 未着手・今後の作業
+## 7. 未着手・今後の作業
 
 - [x] Git リポジトリ化（ブランチ `main`。`.venv/`・ビルド成果物・`local.properties` は除外）
-- [ ] STEP 2: Android → Mosquitto への送信、PC 側 Subscriber（表示・保存）
+- [x] STEP 2: Android → Mosquitto への送信、PC 側 Subscriber（表示・保存）
 - [ ] STEP 3: AWS アカウント・AWS CLI・IoT Core（証明書）の準備 👤、フォアグラウンドサービス化

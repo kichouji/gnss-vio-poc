@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GNSS × VIO Monitor</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="logo">◎</div>
+    <div>
+      <div class="title">GNSS × VIO <span class="thin">Monitor</span></div>
+      <div class="sub">STEP 2 · MQTT Subscriber</div>
+    </div>
+  </div>
+  <div class="chips">
+    <div class="chip" id="chip-ws"><i></i><span class="k">DASH</span><span class="v">—</span></div>
+    <div class="chip" id="chip-mqtt"><i></i><span class="k">BROKER</span><span class="v">—</span></div>
+    <div class="chip" id="chip-dev"><i></i><span class="k">DEVICE</span><span class="v">—</span></div>
+    <div class="chip plain"><span class="k">IN</span><span class="v" id="kbps">0 kbps</span></div>
+    <div class="chip plain" title="保存先"><span class="k">REC</span><span class="v" id="session">—</span></div>
+  </div>
+</header>
+
+<main class="grid">
+  <!-- GNSS 位置 -->
+  <section class="card pos">
+    <div class="card-h"><span class="dot mint"></span>GNSS Position<span class="hint">初回測位点からの相対位置（地図なし）</span></div>
+    <div class="pos-body">
+      <div class="pos-num">
+        <div class="cap">Latitude</div><div class="big mono" id="lat">--.-------°</div>
+        <div class="cap">Longitude</div><div class="big mono" id="lon">---.-------°</div>
+        <div class="tiles">
+          <div class="tile mint"><div class="cap">H.Acc</div><div class="mono"><b id="hacc">—</b> m</div></div>
+          <div class="tile cyan"><div class="cap">Alt</div><div class="mono"><b id="alt">—</b> m</div></div>
+          <div class="tile amber"><div class="cap">Speed</div><div class="mono"><b id="spd">—</b> km/h</div></div>
+          <div class="tile violet"><div class="cap">Sats</div><div class="mono"><b id="sats">—</b></div></div>
+          <div class="tile rose"><div class="cap">TTFF</div><div class="mono"><b id="ttff">—</b> s</div></div>
+          <div class="tile cyan"><div class="cap">Fix age</div><div class="mono"><b id="age">—</b> s</div></div>
+        </div>
+      </div>
+      <canvas id="cv-track" class="cv"></canvas>
+    </div>
+  </section>
+
+  <!-- VIO -->
+  <section class="card vio">
+    <div class="card-h"><span class="dot cyan"></span>VIO Trajectory<span class="badge" id="vio-state">—</span></div>
+    <canvas id="cv-vio" class="cv"></canvas>
+    <div class="vio-foot">
+      <div class="xyz mono"><span class="rose">X <b id="vx">0.00</b></span><span class="mint">Y <b id="vy">0.00</b></span><span class="cyan">Z <b id="vz">0.00</b></span></div>
+      <div class="xyz mono dim"><span>dist <b id="vdist">0.00</b> m</span><span>feat <b id="vfeat">0</b></span><span><b id="vfps">0</b> fps</span></div>
+    </div>
+    <canvas id="cv-att" class="cv att"></canvas>
+  </section>
+
+  <!-- カメラ -->
+  <section class="card cam">
+    <div class="card-h"><span class="dot violet"></span>Camera<span class="badge" id="cam-info">—</span></div>
+    <div class="frame"><canvas id="cv-cam"></canvas><div class="live" id="cam-live"><i></i>LIVE</div></div>
+    <div class="film" id="film"></div>
+  </section>
+
+  <!-- 天空図 -->
+  <section class="card sky">
+    <div class="card-h"><span class="dot amber"></span>Sky Plot<span class="hint">塗り=測位に使用 / 白リング=L5</span></div>
+    <canvas id="cv-sky" class="cv square"></canvas>
+  </section>
+
+  <!-- 信号 -->
+  <section class="card sig">
+    <div class="card-h"><span class="dot mint"></span>Signals<span class="hint">C/N0 dB-Hz</span></div>
+    <canvas id="cv-cn0" class="cv"></canvas>
+    <table class="const" id="const"></table>
+  </section>
+
+  <!-- 時系列 -->
+  <section class="card time">
+    <div class="card-h"><span class="dot rose"></span>Timeline<span class="hint">直近 3 分</span></div>
+    <div class="spark-grid">
+      <div class="spark"><div class="cap">H.Acc (m)</div><canvas id="sp-hacc"></canvas></div>
+      <div class="spark"><div class="cap">Sats used</div><canvas id="sp-sats"></canvas></div>
+      <div class="spark"><div class="cap">VIO speed (m/s)</div><canvas id="sp-vspd"></canvas></div>
+      <div class="spark"><div class="cap">Messages / s</div><canvas id="sp-rate"></canvas></div>
+    </div>
+  </section>
+
+  <!-- 生データ -->
+  <section class="card raw">
+    <div class="card-h"><span class="dot cyan"></span>Raw Stream
+      <div class="filters" id="filters">
+        <button data-k="all" class="on">ALL</button><button data-k="gnss">GNSS</button><button data-k="vio">VIO</button><button data-k="image">IMAGE</button><button data-k="status">STATUS</button>
+      </div>
+      <input id="q" placeholder="検索（トピック・内容）">
+      <button id="pause" class="ghost">⏸ 一時停止</button>
+      <span class="hint" id="counts"></span>
+    </div>
+    <div class="raw-body">
+      <div class="raw-list" id="raw-list"></div>
+      <div class="raw-view">
+        <div class="raw-meta" id="raw-meta">左の一覧からメッセージを選択</div>
+        <pre id="raw-json" class="mono"></pre>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="lightbox" id="lightbox"><img id="lightbox-img" alt=""></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
