@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <!-- orbit ring -->
+    <path android:fillColor="#00000000" android:strokeColor="#4FF0FF" android:strokeWidth="3"
+        android:pathData="M54,34 a20,20 0 1,1 0,40 a20,20 0 1,1 0,-40" />
+    <path android:fillColor="#00000000" android:strokeColor="#8B7CFF" android:strokeWidth="2"
+        android:pathData="M30,54 a24,10 0 1,0 48,0 a24,10 0 1,0 -48,0" />
+    <!-- core -->
+    <path android:fillColor="#3DF5A6" android:pathData="M54,47 a7,7 0 1,1 0,14 a7,7 0 1,1 0,-14" />
+    <!-- satellite -->
+    <path android:fillColor="#FFC857" android:pathData="M74,30 a4,4 0 1,1 0,8 a4,4 0 1,1 0,-8" />
+</vector>
